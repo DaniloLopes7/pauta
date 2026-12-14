@@ -4,8 +4,11 @@ import type { StudentData } from "../types";
 import { Modal } from "./Modal";
 import { Ic } from "./Ic";
 import { useApp } from "../lib/appContext";
-import { compromissosPorDia, type Compromisso } from "../lib/compromissos";
+import { compromissosPorDia, resumoSemestre, type Compromisso } from "../lib/compromissos";
+import { hashString } from "../lib/hash";
 import {
+  ehPrimeiroSemestreCienciaDeDados,
+  localDateKey,
   semesterDays,
   shortDisciplineName,
   slotMeta,
@@ -51,6 +54,7 @@ function plural(value: number, one: string, many: string): string {
 
 function dayAriaLabel(day: SemesterDay, events: Compromisso[]): string {
   const parts = [longDate(day.date)];
+  if (!hasProgram(day, events)) parts.push("Sem aulas nem compromissos");
   if (day.blocks.length > 0) {
     parts.push(
       `${day.blocks.length} ${plural(day.blocks.length, "aula", "aulas")}`,
@@ -146,6 +150,25 @@ function contagem(itens: Item[]): string {
   return partes.join(" e ");
 }
 
+function codigoDeComparacao(items: object[]): string {
+  const rows = items.map((item) => JSON.stringify(item, Object.keys(item).sort()));
+  return hashString(JSON.stringify(rows)).toString(16).padStart(8, "0");
+}
+
+function DadosDoSemestre({ data, now }: SemesterAgendaProps) {
+  const horarios = useMemo(() => codigoDeComparacao(data.schedule), [data.schedule]);
+  const aulas = useMemo(() => codigoDeComparacao(data.lessons), [data.lessons]);
+  return (
+    <>
+      <div>Atualização do SIGA (UTC) · {data.fetchedAt}</div>
+      <div>Dia local · {localDateKey(now)} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</div>
+      <div>Horários · {data.schedule.length} registros · código {horarios}</div>
+      <div>Conteúdos · {data.lessons.length} registros · código {aulas}</div>
+      {data.errors.length > 0 && <div>Falhas na atualização do SIGA · {data.errors.length}</div>}
+    </>
+  );
+}
+
 export function SemesterAgenda({ data, now }: SemesterAgendaProps) {
   const [open, setOpen] = useState(false);
   const plan = useMemo(() => semesterDays(data, now), [data, now]);
@@ -156,22 +179,8 @@ export function SemesterAgenda({ data, now }: SemesterAgendaProps) {
   );
   const eventsOf = (day: SemesterDay) => eventosPorDia.get(day.key) ?? [];
 
-  const classCount = plan.days.reduce(
-    (total, day) => total + day.blocks.length,
-    0,
-  );
-  const activeDays = plan.days.filter((day) =>
-    hasProgram(day, eventosPorDia.get(day.key) ?? []),
-  ).length;
-  const eventCount = useMemo(() => {
-    const ids = new Set<string>();
-    for (const day of plan.days) {
-      for (const event of eventosPorDia.get(day.key) ?? []) {
-        ids.add(event.id);
-      }
-    }
-    return ids.size;
-  }, [plan.days, eventosPorDia]);
+  const { classCount, activeDays, eventCount, courseEvents, classDays, extraClasses } =
+    useMemo(() => resumoSemestre(plan, eventosPorDia), [plan, eventosPorDia]);
   const months = useMemo(() => {
     const groups: MonthGroup[] = [];
     for (const day of plan.days) {
@@ -531,6 +540,15 @@ export function SemesterAgenda({ data, now }: SemesterAgendaProps) {
             </section>
           </div>
         </div>
+        <details className="mut sm">
+          <summary>Conferir contagem entre aparelhos</summary>
+          <DadosDoSemestre data={data} now={now} />
+          <div>Dias com aula · {classDays} · Dias só com compromissos · {activeDays - classDays}</div>
+          <div>Aulas fora do período regular · {extraClasses}</div>
+          <div>Agenda da turma · {ehPrimeiroSemestreCienciaDeDados(data) ? "habilitada" : "desabilitada"} · {courseEvents} compromissos exibidos</div>
+          {compromissos.loading && <div>Atualizando compromissos…</div>}
+          {compromissos.error && <div>Falha ao atualizar compromissos. Alguns dados podem vir do cache.</div>}
+        </details>
       </Modal>
     </>
   );

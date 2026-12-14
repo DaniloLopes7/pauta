@@ -28,6 +28,18 @@ const MONTHS_LONG = [
   "dezembro",
 ];
 
+export function parseAcademicDay(value?: string | null): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T ]\d{2}:\d{2})/.exec(value?.trim() ?? "");
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const date = new Date(year, month, day);
+  return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day
+    ? date
+    : null;
+}
+
 export function parseDate(value?: string | null): Date | null {
   if (!value) {
     return null;

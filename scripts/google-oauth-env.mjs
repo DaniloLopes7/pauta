@@ -30,9 +30,13 @@ export function loadGoogleOAuthEnv(home, fail) {
     ) {
       value = value.slice(1, -1);
     }
-    if (!process.env[key]) {
-      process.env[key] = value;
+    if (key !== "PAUTA_GOOGLE_CLIENT_ID" && key !== "PAUTA_GOOGLE_CLIENT_SECRET") {
+      continue;
     }
+    if (process.env[key] && process.env[key] !== value) {
+      fail(`${key} diverge entre o ambiente e ${path}. Confira o projeto OAuth antes de gerar a versão.`);
+    }
+    process.env[key] = value;
   }
 
   if (!process.env.PAUTA_GOOGLE_CLIENT_ID) {

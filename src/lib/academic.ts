@@ -10,6 +10,7 @@ import {
   addDays,
   displayName,
   monthLong,
+  parseAcademicDay,
   parseDate,
   sameDay,
   startOfDay,
@@ -138,23 +139,26 @@ export function absenceInfo(item: DisciplineAbsences): AbsenceInfo {
 export type AbsenceSummary = {
   infos: AbsenceInfo[];
   total: number;
-  allowed: number;
   attention: number;
-  left: number;
   missing: number;
+  closest: AbsenceInfo | null;
 };
 
 export function absenceSummary(items: DisciplineAbsences[]): AbsenceSummary {
   const infos = items.map(absenceInfo);
   const total = infos.reduce((sum, info) => sum + info.item.absences, 0);
-  const allowed = infos.reduce((sum, info) => sum + info.limit, 0);
+  let closest: AbsenceInfo | null = null;
+  for (const info of infos) {
+    if (info.known && info.limit > 0 && (!closest || info.ratio > closest.ratio)) {
+      closest = info;
+    }
+  }
   return {
     infos,
     total,
-    allowed,
     attention: infos.filter((info) => info.attention).length,
-    left: Math.max(0, allowed - total),
     missing: infos.filter((info) => !info.known).length,
+    closest,
   };
 }
 
@@ -447,6 +451,10 @@ export type PlannedLesson = {
   projected: boolean;
   anchored: boolean;
 };
+
+export function lessonDate(lesson: LessonContent): Date | null {
+  return parseAcademicDay(lesson.date) ?? parseAcademicDay(lesson.realizedAt);
+}
 
 export type SemesterDay = {
   key: string;
@@ -822,14 +830,12 @@ function nextMeetingDate(
   if (days.length === 0) {
     return null;
   }
-  const base = startOfDay(reference ?? now);
   const minimum = startOfDay(now);
-  const inclusive = reference === null;
-  for (let offset = inclusive ? 0 : 1; offset <= 28; offset += 1) {
+  const base = reference && reference >= minimum
+    ? addDays(startOfDay(reference), 1)
+    : minimum;
+  for (let offset = 0; offset < 7; offset += 1) {
     const date = addDays(base, offset);
-    if (date.getTime() < minimum.getTime()) {
-      continue;
-    }
     const key = dayKeyFromDate(date);
     if (key && days.includes(key)) {
       return date;
@@ -871,7 +877,20 @@ export type AgendaPlan = {
   undated: PlannedLesson[];
 };
 
-export function buildAgendaPlan(
+const agendaCache = new WeakMap<StudentData, { day: string; plan: AgendaPlan }>();
+
+export function buildAgendaPlan(data: StudentData, now: Date): AgendaPlan {
+  const day = `${localDateKey(now)}|${now.getTimezoneOffset()}`;
+  const cached = agendaCache.get(data);
+  if (cached?.day === day) {
+    return cached.plan;
+  }
+  const plan = calculateAgendaPlan(data, now);
+  agendaCache.set(data, { day, plan });
+  return plan;
+}
+
+function calculateAgendaPlan(
   data: StudentData,
   now: Date,
 ): AgendaPlan {
@@ -886,7 +905,7 @@ export function buildAgendaPlan(
     const actual: PlannedLesson[] = [];
     const future: LessonContent[] = [];
     for (const lesson of group.lessons) {
-      const date = parseDate(lesson.date ?? lesson.realizedAt);
+      const date = lessonDate(lesson);
       if (date) {
         actual.push({
           lesson,
@@ -949,7 +968,7 @@ export function buildAgendaPlan(
         assessment && numbered
           ? findOfficialMatch(keys, subjectOfficials)
           : null;
-      let date = projectedDate;
+      let date = projectedDate && projectedDate.getTime() <= semesterEnd ? projectedDate : null;
       let anchored = false;
       if (official && !usedOfficials.has(official.id)) {
         date = startOfDay(official.date);
@@ -1082,13 +1101,27 @@ export function disciplineAverage(
 }
 
 export function overallAverage(grades: DisciplineGrades[]): number | null {
+  return currentSemesterAverage(grades)?.average ?? null;
+}
+
+export type CurrentSemesterAverage = {
+  average: number;
+  disciplines: number;
+};
+
+export function currentSemesterAverage(
+  grades: DisciplineGrades[],
+): CurrentSemesterAverage | null {
   const values = grades
     .map(disciplineAverage)
     .filter((value): value is number => value !== null);
   if (values.length === 0) {
     return null;
   }
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
+  return {
+    average: values.reduce((sum, value) => sum + value, 0) / values.length,
+    disciplines: values.length,
+  };
 }
 
 export function bestDiscipline(

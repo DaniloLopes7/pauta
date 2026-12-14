@@ -5,6 +5,7 @@ import {
   assessmentDate,
   assessmentLabel,
   bestDiscipline,
+  currentSemesterAverage,
   disciplineAverage,
   disciplineName,
   historyStatus,
@@ -37,6 +38,10 @@ export function Notes({ data }: NotesProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
 
   const average = overallAverage(data.grades);
+  const current = currentSemesterAverage(data.grades);
+  const currentLabel = current
+    ? `Média de ${current.disciplines} ${current.disciplines === 1 ? "matéria" : "matérias"} com notas publicadas`
+    : "";
   const best = bestDiscipline(data.grades);
   const nextDeadline = upcomingDeadlines(data, now)[0] ?? null;
 
@@ -163,14 +168,15 @@ export function Notes({ data }: NotesProps) {
         </div>
       )}
 
-      {data.history.length > 0 ? (
+      {data.history.length > 0 || current ? (
         <section className="d-card">
           <div className="d-card-h">
             <div>
               <h2>Histórico</h2>
               <div className="d-mut d-sm">
-                {data.history.length}{" "}
-                {data.history.length === 1 ? "disciplina" : "disciplinas"}
+                {data.history.length > 0
+                  ? `${data.history.length} ${data.history.length === 1 ? "disciplina" : "disciplinas"}`
+                  : "Semestre atual em andamento"}
               </div>
             </div>
             <button
@@ -191,6 +197,19 @@ export function Notes({ data }: NotesProps) {
                 </tr>
               </thead>
               <tbody>
+                {current ? (
+                  <tr title={currentLabel}>
+                    <td>
+                      <b>Semestre atual · média geral</b>
+                    </td>
+                    <td className="d-num">
+                      <b>{formatGrade(current.average)}</b>
+                    </td>
+                    <td>
+                      <span className="d-pill">Em andamento</span>
+                    </td>
+                  </tr>
+                ) : null}
                 {data.history.slice(0, 3).map((entry, index) => {
                   const status = historyStatus(entry);
                   return (
@@ -276,6 +295,20 @@ export function Notes({ data }: NotesProps) {
         onClose={closeHistory}
       >
         <div className="assessment-list">
+          {current ? (
+            <div className="assessment-line">
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 500 }}>Semestre atual · média geral</div>
+                <div className="mut sm">{currentLabel}</div>
+              </div>
+              <div style={{ textAlign: "right", flex: "none" }}>
+                <div className="assessment-grade">{formatGrade(current.average)}</div>
+                <div className="sm" style={{ color: "var(--muted)" }}>
+                  Em andamento
+                </div>
+              </div>
+            </div>
+          ) : null}
           {data.history.map((entry, index) => {
             const status = historyStatus(entry);
             return (

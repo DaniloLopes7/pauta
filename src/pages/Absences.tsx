@@ -3,6 +3,7 @@ import type { StudentData } from "../types";
 import {
   absenceSummary,
   disciplineName,
+  shortDisciplineName,
   type AbsenceInfo,
 } from "../lib/academic";
 import {
@@ -54,14 +55,13 @@ export function Absences({ data }: AbsencesProps) {
     else if (row.state === "watch") counts.watch += 1;
     else counts.risk += 1;
   }
-  const allowed = summary.allowed;
   const known = summary.missing === 0;
+  const closest = summary.closest;
 
   const percent = (value: number | null) =>
     value === null ? "—" : `${value.toFixed(1).replace(".", ",")}%`;
 
   const urgent = rows.filter((row) => row.state === "risk" || row.state === "limit");
-  const usedPct = known && allowed > 0 ? Math.round((used / allowed) * 100) : 0;
 
   const restText = (row: Row) =>
     row.state === "limit"
@@ -97,12 +97,23 @@ export function Absences({ data }: AbsencesProps) {
           </div>
           {known ? (
             <>
-              <Bar pct={allowed > 0 ? (used / allowed) * 100 : 0} />
-              <div className="d-fsum-cap">
-                <span>{usedPct}% do limite usado</span>
-                <span>
-                  Restam <b>{Math.max(0, allowed - used)}</b> de {allowed}
-                </span>
+              {closest ? (
+                <>
+                  <Bar pct={closest.bar} />
+                  <div className="d-fsum-cap">
+                    <span>
+                      Mais perto do limite:{" "}
+                      {shortDisciplineName(closest.item.name, closest.item.code)}
+                    </span>
+                    <span>
+                      <b>{closest.item.absences}</b> de {closest.limit}
+                    </span>
+                  </div>
+                </>
+              ) : null}
+              <div className="d-mut d-sm" style={{ marginTop: 8 }}>
+                Não existe limite para o total: cada matéria tem o seu, de 25%
+                da carga horária. Veja cada uma abaixo.
               </div>
             </>
           ) : (

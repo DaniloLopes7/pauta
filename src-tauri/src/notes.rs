@@ -18,8 +18,6 @@ CREATE TABLE IF NOT EXISTS notas (
     conteudo TEXT NOT NULL,
     disciplina_codigo TEXT,
     disciplina_nome TEXT,
-    aula_chave TEXT,
-    lousa_id TEXT,
     criada_em TEXT NOT NULL,
     atualizada_em TEXT NOT NULL
 );
@@ -41,27 +39,6 @@ CREATE TRIGGER IF NOT EXISTS notas_au AFTER UPDATE ON notas BEGIN
     INSERT INTO notas_fts(notas_fts, rowid, titulo, conteudo) VALUES ('delete', old.rowid, old.titulo, old.conteudo);
     INSERT INTO notas_fts(rowid, titulo, conteudo) VALUES (new.rowid, new.titulo, new.conteudo);
 END;
-CREATE TABLE IF NOT EXISTS foto_lousa (
-    id TEXT PRIMARY KEY,
-    nota_id TEXT,
-    status TEXT NOT NULL,
-    caminho_original TEXT,
-    caminho_limpa TEXT,
-    caminho_preview TEXT,
-    hash_imagem TEXT NOT NULL,
-    capturada_em TEXT NOT NULL,
-    disciplina_codigo TEXT,
-    disciplina_nome TEXT,
-    aula_chave TEXT,
-    resultado_json TEXT,
-    markdown TEXT,
-    erro TEXT,
-    tentativas INTEGER NOT NULL DEFAULT 0,
-    proxima_tentativa TEXT,
-    criada_em TEXT NOT NULL,
-    atualizada_em TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_lousa_status ON foto_lousa(status);
 CREATE TABLE IF NOT EXISTS notas_config (
     chave TEXT PRIMARY KEY,
     valor TEXT
@@ -90,8 +67,6 @@ pub struct Nota {
     pub conteudo: String,
     pub disciplina_codigo: Option<String>,
     pub disciplina_nome: Option<String>,
-    pub aula_chave: Option<String>,
-    pub lousa_id: Option<String>,
     pub criada_em: String,
     pub atualizada_em: String,
 }
@@ -104,7 +79,6 @@ pub struct NotaResumo {
     pub trecho: String,
     pub disciplina_codigo: Option<String>,
     pub disciplina_nome: Option<String>,
-    pub lousa_id: Option<String>,
     pub criada_em: String,
     pub atualizada_em: String,
 }
@@ -113,8 +87,6 @@ pub struct NotaResumo {
 pub struct NotaMeta {
     pub disciplina_codigo: Option<String>,
     pub disciplina_nome: Option<String>,
-    pub aula_chave: Option<String>,
-    pub lousa_id: Option<String>,
     pub pasta_id: Option<String>,
 }
 
@@ -412,6 +384,12 @@ pub fn apagar_pasta_db(
     id: &str,
     apagar_conteudo: bool,
 ) -> Result<(), String> {
+    excluir_no_banco(connection, |connection| {
+        excluir_pasta(connection, id, apagar_conteudo)
+    })
+}
+
+fn excluir_pasta(connection: &Connection, id: &str, apagar_conteudo: bool) -> Result<(), String> {
     let pastas = todas_as_pastas(connection)?;
     let atual = pastas
         .iter()
@@ -420,20 +398,9 @@ pub fn apagar_pasta_db(
         .clone();
     if apagar_conteudo {
         let alvos = descendentes(&pastas, id);
-        let mut notas: Vec<String> = Vec::new();
         for pasta in &alvos {
-            let mut statement = connection
-                .prepare("SELECT nota_id FROM notas_pasta WHERE pasta_id = ?1")
-                .map_err(|error| format!("preparar notas da pasta: {error}"))?;
-            let linhas = statement
-                .query_map([pasta], |row| row.get::<_, String>(0))
-                .map_err(|error| format!("listar notas da pasta: {error}"))?;
-            notas.extend(linhas.flatten());
-        }
-        delete_lousa_for_notes(connection, &notas)?;
-        for nota in &notas {
             connection
-                .execute("DELETE FROM notas WHERE id = ?1", [nota])
+                .execute("DELETE FROM notas WHERE id IN (SELECT nota_id FROM notas_pasta WHERE pasta_id = ?1)", [pasta])
                 .map_err(|error| format!("apagar nota: {error}"))?;
         }
         for pasta in &alvos {
@@ -442,6 +409,14 @@ pub fn apagar_pasta_db(
                 .map_err(|error| format!("apagar pasta: {error}"))?;
         }
         return Ok(());
+    }
+    for filha in pastas.iter().filter(|p| p.pai_id.as_deref() == Some(id)) {
+        if existe_irma(&pastas, &filha.nome, atual.pai_id.as_deref(), Some(id)) {
+            return Err(format!(
+                "PASTA_DUPLICADA: Já existe uma pasta chamada “{}” no destino. Renomeie uma delas antes de continuar.",
+                filha.nome
+            ));
+        }
     }
     connection
         .execute(
@@ -518,6 +493,18 @@ pub fn now_iso() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
+fn versao_nota(anterior: &str) -> String {
+    let agora = Utc::now();
+    let proxima = chrono::DateTime::parse_from_rfc3339(anterior)
+        .ok()
+        .and_then(|data| {
+            data.with_timezone(&Utc)
+                .checked_add_signed(chrono::Duration::nanoseconds(1))
+        })
+        .map_or(agora, |data| data.max(agora));
+    proxima.to_rfc3339_opts(SecondsFormat::Nanos, true)
+}
+
 fn app_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
@@ -531,12 +518,6 @@ pub fn notas_path(app: &AppHandle) -> Result<PathBuf, String> {
 pub fn notas_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app_dir(app)?.join("notas");
     fs::create_dir_all(&dir).map_err(|error| format!("criar pasta de notas: {error}"))?;
-    Ok(dir)
-}
-
-pub fn lousa_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app_dir(app)?.join("lousa");
-    fs::create_dir_all(&dir).map_err(|error| format!("criar pasta da lousa: {error}"))?;
     Ok(dir)
 }
 
@@ -564,11 +545,6 @@ fn migrate(connection: &Connection) -> Result<(), String> {
         connection
             .execute_batch(SCHEMA)
             .map_err(|error| format!("preparar banco de notas: {error}"))?;
-        if version < 2 {
-            connection
-                .execute_batch("DROP INDEX IF EXISTS idx_lousa_hash;")
-                .map_err(|error| format!("liberar lousas repetidas: {error}"))?;
-        }
         connection
             .execute_batch(&format!("PRAGMA user_version = {NOTES_SCHEMA_VERSION};"))
             .map_err(|error| format!("atualizar versao do banco: {error}"))?;
@@ -641,10 +617,8 @@ fn row_to_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<Nota> {
         conteudo: row.get(2)?,
         disciplina_codigo: row.get(3)?,
         disciplina_nome: row.get(4)?,
-        aula_chave: row.get(5)?,
-        lousa_id: row.get(6)?,
-        criada_em: row.get(7)?,
-        atualizada_em: row.get(8)?,
+        criada_em: row.get(5)?,
+        atualizada_em: row.get(6)?,
     })
 }
 
@@ -656,9 +630,8 @@ fn row_to_resumo(row: &rusqlite::Row<'_>) -> rusqlite::Result<NotaResumo> {
         trecho: excerpt(&conteudo),
         disciplina_codigo: row.get(3)?,
         disciplina_nome: row.get(4)?,
-        lousa_id: row.get(5)?,
-        criada_em: row.get(6)?,
-        atualizada_em: row.get(7)?,
+        criada_em: row.get(5)?,
+        atualizada_em: row.get(6)?,
     })
 }
 
@@ -666,7 +639,7 @@ pub fn listar(app: &AppHandle) -> Result<Vec<NotaResumo>, String> {
     let connection = connect(app)?;
     let mut statement = connection
         .prepare(
-            "SELECT id, titulo, conteudo, disciplina_codigo, disciplina_nome, lousa_id, criada_em, atualizada_em
+            "SELECT id, titulo, conteudo, disciplina_codigo, disciplina_nome, criada_em, atualizada_em
              FROM notas ORDER BY atualizada_em DESC LIMIT 500",
         )
         .map_err(|error| format!("preparar notas: {error}"))?;
@@ -706,7 +679,7 @@ pub fn buscar(app: &AppHandle, term: &str) -> Result<Vec<NotaResumo>, String> {
     let connection = connect(app)?;
     let mut statement = connection
         .prepare(
-            "SELECT n.id, n.titulo, n.conteudo, n.disciplina_codigo, n.disciplina_nome, n.lousa_id, n.criada_em, n.atualizada_em
+            "SELECT n.id, n.titulo, n.conteudo, n.disciplina_codigo, n.disciplina_nome, n.criada_em, n.atualizada_em
              FROM notas_fts JOIN notas n ON n.rowid = notas_fts.rowid
              WHERE notas_fts MATCH ?1 ORDER BY n.atualizada_em DESC LIMIT 200",
         )
@@ -721,7 +694,7 @@ pub fn buscar(app: &AppHandle, term: &str) -> Result<Vec<NotaResumo>, String> {
             let like = format!("%{}%", term.trim());
             let mut statement = connection
                 .prepare(
-                    "SELECT id, titulo, conteudo, disciplina_codigo, disciplina_nome, lousa_id, criada_em, atualizada_em
+                    "SELECT id, titulo, conteudo, disciplina_codigo, disciplina_nome, criada_em, atualizada_em
                      FROM notas WHERE titulo LIKE ?1 OR conteudo LIKE ?1 ORDER BY atualizada_em DESC LIMIT 200",
                 )
                 .map_err(|error| format!("preparar busca: {error}"))?;
@@ -735,10 +708,13 @@ pub fn buscar(app: &AppHandle, term: &str) -> Result<Vec<NotaResumo>, String> {
 }
 
 pub fn ler(app: &AppHandle, id: &str) -> Result<Nota, String> {
-    let connection = connect(app)?;
+    ler_no_banco(&connect(app)?, id)
+}
+
+fn ler_no_banco(connection: &Connection, id: &str) -> Result<Nota, String> {
     connection
         .query_row(
-            "SELECT id, titulo, conteudo, disciplina_codigo, disciplina_nome, aula_chave, lousa_id, criada_em, atualizada_em
+            "SELECT id, titulo, conteudo, disciplina_codigo, disciplina_nome, criada_em, atualizada_em
              FROM notas WHERE id = ?1",
             [id],
             row_to_note,
@@ -760,28 +736,33 @@ pub fn criar(
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| title_from(&conteudo, "Nova anotação"));
     let id = new_id()?;
-    let now = now_iso();
-    let connection = connect(app)?;
+    let now = versao_nota("");
+    let mut banco = connect(app)?;
+    let connection = banco
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|error| format!("iniciar criação: {error}"))?;
     connection
         .execute(
-            "INSERT INTO notas (id, titulo, conteudo, disciplina_codigo, disciplina_nome, aula_chave, lousa_id, criada_em, atualizada_em)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+            "INSERT INTO notas (id, titulo, conteudo, disciplina_codigo, disciplina_nome, criada_em, atualizada_em)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
             params![
                 id,
                 titulo,
                 conteudo,
                 meta.disciplina_codigo,
                 meta.disciplina_nome,
-                meta.aula_chave,
-                meta.lousa_id,
                 now
             ],
         )
         .map_err(|error| format!("criar nota: {error}"))?;
     if let Some(pasta) = meta.pasta_id.as_deref() {
-        let _ = mover_nota_db(&connection, &id, Some(pasta));
+        mover_nota_db(&connection, &id, Some(pasta))?;
     }
-    ler(app, &id)
+    let nota = ler_no_banco(&connection, &id)?;
+    connection
+        .commit()
+        .map_err(|error| format!("criar nota: {error}"))?;
+    Ok(nota)
 }
 
 pub fn salvar(
@@ -791,7 +772,20 @@ pub fn salvar(
     conteudo: &str,
     esperado_atualizada_em: Option<&str>,
 ) -> Result<Nota, String> {
-    let connection = connect(app)?;
+    let mut banco = connect(app)?;
+    salvar_no_banco(&mut banco, id, titulo, conteudo, esperado_atualizada_em)
+}
+
+fn salvar_no_banco(
+    banco: &mut Connection,
+    id: &str,
+    titulo: &str,
+    conteudo: &str,
+    esperado_atualizada_em: Option<&str>,
+) -> Result<Nota, String> {
+    let connection = banco
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|error| format!("iniciar salvamento: {error}"))?;
     let atual: Option<String> = connection
         .query_row(
             "SELECT atualizada_em FROM notas WHERE id = ?1",
@@ -816,182 +810,45 @@ pub fn salvar(
     } else {
         titulo.to_string()
     };
-    let now = now_iso();
+    let now = versao_nota(&atual);
     connection
         .execute(
             "UPDATE notas SET titulo = ?2, conteudo = ?3, atualizada_em = ?4 WHERE id = ?1",
             params![id, titulo, conteudo, now],
         )
         .map_err(|error| format!("salvar nota: {error}"))?;
-    ler(app, id)
+    let nota = ler_no_banco(&connection, id)?;
+    connection
+        .commit()
+        .map_err(|error| format!("salvar nota: {error}"))?;
+    Ok(nota)
 }
 
-fn delete_lousa_for_notes(connection: &Connection, note_ids: &[String]) -> Result<(), String> {
-    if note_ids.is_empty() {
-        return Ok(());
-    }
-    let mut statement = connection
-        .prepare(
-            "SELECT caminho_original, caminho_limpa, caminho_preview FROM foto_lousa WHERE nota_id = ?1",
-        )
-        .map_err(|error| format!("preparar fotos: {error}"))?;
-    for id in note_ids {
-        let rows = statement
-            .query_map([id], |row| {
-                Ok((
-                    row.get::<_, Option<String>>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                ))
-            })
-            .map_err(|error| format!("listar fotos: {error}"))?;
-        for row in rows.flatten() {
-            for path in [row.0, row.1, row.2].into_iter().flatten() {
-                let _ = fs::remove_file(path);
-            }
-        }
-    }
-    connection
-        .execute(
-            "DELETE FROM foto_lousa WHERE nota_id IN (SELECT value FROM json_each(?1))",
-            [serde_json::to_string(note_ids).map_err(|error| error.to_string())?],
-        )
-        .map_err(|error| format!("apagar fotos da lousa: {error}"))?;
-    Ok(())
+fn excluir_no_banco(
+    connection: &Connection,
+    operacao: impl FnOnce(&Connection) -> Result<(), String>,
+) -> Result<(), String> {
+    let tx =
+        rusqlite::Transaction::new_unchecked(connection, rusqlite::TransactionBehavior::Immediate)
+            .map_err(|error| format!("iniciar exclusão: {error}"))?;
+    operacao(&tx)?;
+    tx.commit()
+        .map_err(|error| format!("confirmar exclusão: {error}"))
 }
 
 pub fn apagar(app: &AppHandle, id: &str) -> Result<(), String> {
-    let connection = connect(app)?;
-    delete_lousa_for_notes(&connection, &[id.to_string()])?;
-    connection
-        .execute("DELETE FROM notas WHERE id = ?1", [id])
-        .map_err(|error| format!("apagar nota: {error}"))?;
-    Ok(())
-}
-
-fn delete_all_lousa(connection: &Connection) -> Result<(), String> {
-    let mut statement = connection
-        .prepare("SELECT caminho_original, caminho_limpa, caminho_preview FROM foto_lousa")
-        .map_err(|error| format!("preparar fotos: {error}"))?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, Option<String>>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                row.get::<_, Option<String>>(2)?,
-            ))
-        })
-        .map_err(|error| format!("listar fotos: {error}"))?;
-    for row in rows.flatten() {
-        for path in [row.0, row.1, row.2].into_iter().flatten() {
-            let _ = fs::remove_file(path);
-        }
-    }
-    drop(statement);
-    connection
-        .execute("DELETE FROM foto_lousa", [])
-        .map_err(|error| format!("apagar fotos da lousa: {error}"))?;
-    Ok(())
+    excluir_no_banco(&connect(app)?, |tx| {
+        tx.execute("DELETE FROM notas WHERE id = ?1", [id])
+            .map_err(|error| format!("apagar nota: {error}"))?;
+        Ok(())
+    })
 }
 
 pub fn apagar_todas(app: &AppHandle) -> Result<(), String> {
-    let connection = connect(app)?;
-    delete_all_lousa(&connection)?;
-    connection
-        .execute("DELETE FROM notas", [])
-        .map_err(|error| format!("apagar notas: {error}"))?;
-    connection
-        .execute_batch("DELETE FROM notas_pasta; DELETE FROM pastas_notas;")
-        .map_err(|error| format!("apagar pastas: {error}"))?;
-    Ok(())
-}
-
-pub fn criar_com_meta(
-    app: &AppHandle,
-    titulo: &str,
-    conteudo: &str,
-    meta: NotaMeta,
-) -> Result<Nota, String> {
-    criar(
-        app,
-        Some(titulo.to_string()),
-        Some(conteudo.to_string()),
-        meta,
-    )
-}
-
-fn lousa_header(block: &str) -> Option<&str> {
-    let first = block.lines().next()?.trim_end();
-    first.starts_with("## Lousa — ").then_some(first)
-}
-
-fn append_block(content: &str, block: &str) -> String {
-    if content.trim().is_empty() {
-        block.trim().to_string()
-    } else {
-        format!("{}\n\n{}", content.trim_end(), block.trim())
-    }
-}
-
-fn replace_lousa_block(content: &str, header: &str, block: &str) -> String {
-    let Some(start) = content.find(header) else {
-        return append_block(content, block);
-    };
-    if start > 0 && !content[..start].ends_with('\n') {
-        return append_block(content, block);
-    }
-    let after = start + header.len();
-    let end = content[after..]
-        .find("\n## Lousa — ")
-        .map(|offset| after + offset + 1)
-        .unwrap_or(content.len());
-    let before = content[..start].trim_end();
-    let after_text = content[end..].trim_start_matches('\n');
-    let mut out = String::new();
-    if !before.is_empty() {
-        out.push_str(before);
-        out.push_str("\n\n");
-    }
-    out.push_str(block.trim());
-    if !after_text.is_empty() {
-        out.push_str("\n\n");
-        out.push_str(after_text);
-    }
-    out
-}
-
-pub fn anexar_bloco(
-    app: &AppHandle,
-    id: &str,
-    bloco: &str,
-    meta: NotaMeta,
-) -> Result<Nota, String> {
-    let nota = ler(app, id)?;
-    let conteudo = match lousa_header(bloco) {
-        Some(header) => replace_lousa_block(&nota.conteudo, header, bloco),
-        None => append_block(&nota.conteudo, bloco),
-    };
-    let connection = connect(app)?;
-    connection
-        .execute(
-            "UPDATE notas SET conteudo = ?2, atualizada_em = ?3,
-             lousa_id = COALESCE(?4, lousa_id),
-             disciplina_codigo = COALESCE(disciplina_codigo, ?5),
-             disciplina_nome = COALESCE(disciplina_nome, ?6),
-             aula_chave = COALESCE(aula_chave, ?7)
-             WHERE id = ?1",
-            params![
-                id,
-                conteudo,
-                now_iso(),
-                meta.lousa_id,
-                meta.disciplina_codigo,
-                meta.disciplina_nome,
-                meta.aula_chave
-            ],
-        )
-        .map_err(|error| format!("anexar conteúdo: {error}"))?;
-    ler(app, id)
+    excluir_no_banco(&connect(app)?, |tx| {
+        tx.execute_batch("DELETE FROM notas; DELETE FROM notas_pasta; DELETE FROM pastas_notas;")
+            .map_err(|error| format!("apagar anotações: {error}"))
+    })
 }
 
 pub fn exportar(app: &AppHandle, id: &str, destino: &str) -> Result<String, String> {
@@ -1106,17 +963,22 @@ pub fn renomear_nota(app: AppHandle, id: String, titulo: String) -> Result<Nota,
     if titulo.is_empty() {
         return Err("NOTA_TITULO_VAZIO: Dê um título para a anotação.".to_string());
     }
-    let connection = connect(&app)?;
-    let alteradas = connection
+    let mut banco = connect(&app)?;
+    let connection = banco
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|error| format!("iniciar alteração: {error}"))?;
+    let anterior = ler_no_banco(&connection, &id)?;
+    connection
         .execute(
             "UPDATE notas SET titulo = ?2, atualizada_em = ?3 WHERE id = ?1",
-            params![id, titulo, now_iso()],
+            params![id, titulo, versao_nota(&anterior.atualizada_em)],
         )
         .map_err(|error| format!("renomear nota: {error}"))?;
-    if alteradas == 0 {
-        return Err("NOTA_NAO_ENCONTRADA: esta anotação não existe mais.".to_string());
-    }
-    ler(&app, &id)
+    let nota = ler_no_banco(&connection, &id)?;
+    connection
+        .commit()
+        .map_err(|error| format!("renomear nota: {error}"))?;
+    Ok(nota)
 }
 
 #[tauri::command]
@@ -1197,6 +1059,53 @@ mod tests {
         for sufixo in ["", "-wal", "-shm"] {
             let _ = fs::remove_file(format!("{}{sufixo}", caminho.display()));
         }
+    }
+
+    #[test]
+    fn versao_avanca_mesmo_com_relogio_atrasado() {
+        let anterior = "2099-01-01T12:00:00.000000001Z";
+        assert_eq!(versao_nota(anterior), "2099-01-01T12:00:00.000000002Z");
+    }
+
+    #[test]
+    fn falha_na_exclusao_preserva_pasta_nota() {
+        let (c, caminho) = banco_de_teste();
+        let pasta = criar_pasta_db(&c, "A", None).unwrap();
+        inserir_nota(&c, "n1", None);
+        mover_nota_db(&c, "n1", Some(&pasta.id)).unwrap();
+        c.execute_batch("CREATE TRIGGER falha BEFORE DELETE ON pastas_notas BEGIN SELECT RAISE(ABORT,'teste'); END;").unwrap();
+        assert!(apagar_pasta_db(&c, &pasta.id, true).is_err());
+        assert!(ler_no_banco(&c, "n1").is_ok());
+        assert_eq!(estrutura_db(&c).unwrap().posicoes.len(), 1);
+        c.execute_batch("DROP TRIGGER falha").unwrap();
+        apagar_pasta_db(&c, &pasta.id, true).unwrap();
+        assert!(ler_no_banco(&c, "n1").is_err());
+        drop(c);
+        limpar_banco(&caminho);
+    }
+
+    #[test]
+    fn nao_sobe_pastas_com_nomes_duplicados() {
+        let (c, caminho) = banco_de_teste();
+        let pasta = criar_pasta_db(&c, "A", None).unwrap();
+        criar_pasta_db(&c, "B", None).unwrap();
+        criar_pasta_db(&c, "b", Some(&pasta.id)).unwrap();
+        assert!(apagar_pasta_db(&c, &pasta.id, false).is_err());
+        assert_eq!(todas_as_pastas(&c).unwrap().len(), 3);
+        drop(c);
+        limpar_banco(&caminho);
+    }
+
+    #[test]
+    fn preserva_edicao_quando_outra_usa_versao_antiga() {
+        let (mut banco, caminho) = banco_de_teste();
+        inserir_nota(&banco, "1", None);
+        salvar_no_banco(&mut banco, "1", "Teste", "novo", Some("a")).expect("salvar");
+        let erro = salvar_no_banco(&mut banco, "1", "Teste", "antigo", Some("a"));
+        assert!(matches!(erro, Err(msg) if msg.starts_with("NOTA_CONFLITO")));
+        assert_eq!(ler_no_banco(&banco, "1").expect("ler").conteudo, "novo");
+        drop(banco);
+        limpar_banco(&caminho);
     }
 
     #[test]
@@ -1369,8 +1278,8 @@ mod tests {
     #[test]
     fn fts_query_quotes_terms() {
         assert_eq!(
-            fts_query("câmera lousa").unwrap(),
-            "\"câmera\"* AND \"lousa\"*"
+            fts_query("câmera sala").unwrap(),
+            "\"câmera\"* AND \"sala\"*"
         );
         assert!(fts_query("   ").is_none());
     }
@@ -1382,74 +1291,13 @@ mod tests {
     }
 
     #[test]
-    fn reprocessing_replaces_the_same_lousa_block() {
-        let original =
-            "## Lousa — 30/10/2026 23:37\n\nantigo\n\n## Lousa — 31/10/2026 10:00\n\noutro";
-        let block = "## Lousa — 30/10/2026 23:37\n\nnovo";
-        let out = replace_lousa_block(original, "## Lousa — 30/10/2026 23:37", block);
-        assert!(out.contains("novo"));
-        assert!(!out.contains("antigo"));
-        assert!(out.contains("## Lousa — 31/10/2026 10:00\n\noutro"));
-    }
-
-    #[test]
-    fn allows_repeated_lousa_hashes() {
-        let path = temp_db();
-        let connection = connect_at(&path).unwrap();
-        let now = now_iso();
-        for id in ["1", "2"] {
-            connection
-                .execute(
-                    "INSERT INTO foto_lousa (id, status, hash_imagem, capturada_em, criada_em, atualizada_em)
-                     VALUES (?1, 'na_fila', 'mesma-foto', ?2, ?2, ?2)",
-                    params![id, now],
-                )
-                .unwrap();
-        }
-        let count: i64 = connection
-            .query_row(
-                "SELECT COUNT(*) FROM foto_lousa WHERE hash_imagem = 'mesma-foto'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(count, 2);
-        let _ = fs::remove_file(path);
-    }
-
-    #[test]
-    fn migration_drops_unique_hash_index() {
-        let path = temp_db();
-        {
-            let connection = Connection::open(&path).unwrap();
-            connection.execute_batch(SCHEMA).unwrap();
-            connection
-                .execute_batch(
-                    "CREATE UNIQUE INDEX idx_lousa_hash ON foto_lousa(hash_imagem);
-                     PRAGMA user_version = 1;",
-                )
-                .unwrap();
-        }
-        let connection = connect_at(&path).unwrap();
-        let count: i64 = connection
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_lousa_hash'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(count, 0);
-        let _ = fs::remove_file(path);
-    }
-
-    #[test]
     fn notes_search_is_accent_insensitive() {
         let path = temp_db();
         let connection = connect_at(&path).unwrap();
         let now = now_iso();
         connection
             .execute(
-                "INSERT INTO notas (id, titulo, conteudo, criada_em, atualizada_em) VALUES ('1', 'Câmera', 'A câmera da lousa', ?1, ?1)",
+                "INSERT INTO notas (id, titulo, conteudo, criada_em, atualizada_em) VALUES ('1', 'Câmera', 'A câmera da sala', ?1, ?1)",
                 [&now],
             )
             .unwrap();

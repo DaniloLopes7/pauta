@@ -14,10 +14,6 @@ function ymd(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function dm(date: Date): string {
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}`;
-}
-
 function at(date: Date, hours: number, minutes: number): string {
   const next = new Date(date);
   next.setHours(hours, minutes, 0, 0);
@@ -106,15 +102,12 @@ export function demoNotas(now: Date): Nota[] {
     name: string,
     daysAgo: number,
     hour: number,
-    lousaId: string | null = null,
   ): Nota => ({
     id,
     titulo,
     conteudo,
     disciplinaCodigo: code,
     disciplinaNome: name,
-    aulaChave: null,
-    lousaId,
     criadaEm: at(addDays(now, -daysAgo), hour, 10),
     atualizadaEm: at(addDays(now, -daysAgo), hour + 1, 5),
   });
@@ -211,180 +204,4 @@ export function demoNotas(now: Date): Nota[] {
       7,
     ),
   ];
-}
-
-export type LousaDemo = {
-  codigo: string;
-  nome: string;
-  titulo: string;
-  linhas: string[];
-  aulaChave: string;
-  rotulo: string;
-};
-
-export function demoLousas(now: Date): Record<string, LousaDemo> {
-  const prazo = dm(addDays(now, 9));
-  const prova = dm(addDays(now, 16));
-  const lista = dm(addDays(now, 11));
-  const projeto = dm(addDays(now, 7));
-  return {
-    ES: {
-      codigo: "ES",
-      nome: "Engenharia de Software",
-      titulo: "Arquitetura em camadas",
-      aulaChave: `ES-${ymd(now)}`,
-      rotulo: `Engenharia de Software — ${dm(now)}`,
-      linhas: [
-        "ARQUITETURA EM CAMADAS",
-        "",
-        "  Apresentação ──► Negócio ──► Dados",
-        "    (React)       (API REST)  (Postgres)",
-        "",
-        "  + separação de responsabilidades",
-        "  + testes mais fáceis",
-        "  - mais código e mais latência",
-        "",
-        `  ENTREGA: protótipo  ${prazo}`,
-        `  PROVA P2:           ${prova}`,
-      ],
-    },
-    BD: {
-      codigo: "BD",
-      nome: "Banco de Dados",
-      titulo: "JOINs em SQL",
-      aulaChave: `BD-${ymd(now)}`,
-      rotulo: `Banco de Dados — ${dm(now)}`,
-      linhas: [
-        "JOINs EM SQL",
-        "",
-        "  INNER  → só o que casa nos dois",
-        "  LEFT   → tudo da esquerda",
-        "  RIGHT  → tudo da direita",
-        "",
-        "  SELECT a.nome, p.total",
-        "  FROM alunos a",
-        "  JOIN pedidos p ON p.aluno_id = a.id;",
-        "",
-        `  Lista 4 → entregar ${lista}`,
-      ],
-    },
-    PW: {
-      codigo: "PW",
-      nome: "Programação Web",
-      titulo: "React: hooks",
-      aulaChave: `PW-${ymd(now)}`,
-      rotulo: `Programação Web — ${dm(now)}`,
-      linhas: [
-        "REACT: HOOKS",
-        "",
-        "  useState   → estado local",
-        "  useEffect  → efeito colateral",
-        "  useMemo    → valor memorizado",
-        "",
-        "  const [n, setN] = useState(0);",
-        "  useEffect(() => { ... }, [n]);",
-        "",
-        `  Projeto: componentes até ${projeto}`,
-      ],
-    },
-  };
-}
-
-const W = 1200;
-const H = 800;
-
-function escapeXml(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-function inkFor(line: string, index: number): string {
-  if (index === 0) {
-    return "#1f4fa8";
-  }
-  if (/prova|entrega|lista|projeto/i.test(line)) {
-    return "#b3261e";
-  }
-  if (/^\s*[+-]/.test(line)) {
-    return "#1b6b3a";
-  }
-  return "#1e2430";
-}
-
-function boardText(linhas: string[]): string {
-  return linhas
-    .map((line, index) => {
-      if (!line.trim()) {
-        return "";
-      }
-      const tilt = (((index * 37) % 11) - 5) / 9;
-      const y = 120 + index * 58;
-      const size = index === 0 ? 46 : 38;
-      return `<text x="70" y="${y}" font-size="${size}" font-weight="${index === 0 ? 700 : 500}" fill="${inkFor(line, index)}" xml:space="preserve" transform="rotate(${tilt.toFixed(2)} 70 ${y})" style="font-family:ui-monospace,Menlo,Consolas,'DejaVu Sans Mono',monospace;white-space:pre">${escapeXml(line)}</text>`;
-    })
-    .join("");
-}
-
-function boardMarks(linhas: string[]): string {
-  return linhas
-    .map((line, index) => {
-      if (!line.trim()) {
-        return "";
-      }
-      const y = 120 + index * 58;
-      const width = Math.min(1060, 38 + line.length * (index === 0 ? 27.6 : 22.8));
-      return `<rect x="58" y="${y - 40}" width="${width.toFixed(0)}" height="54" rx="10" fill="rgba(34,197,94,.26)" stroke="rgba(22,163,74,.7)" stroke-width="2"/>`;
-    })
-    .join("");
-}
-
-function dataUrl(svg: string): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
-const CORNERS: Array<[number, number]> = [
-  [110, 90],
-  [1090, 60],
-  [1060, 710],
-  [80, 740],
-];
-
-export function lousaCantos(): Array<[number, number]> {
-  return CORNERS.map(([x, y]) => [
-    Number((x / W).toFixed(4)),
-    Number((y / H).toFixed(4)),
-  ]);
-}
-
-export function lousaOriginal(linhas: string[]): string {
-  const [tl, tr, br, bl] = CORNERS;
-  const a = (tr[0] - tl[0]) / W;
-  const b = (tr[1] - tl[1]) / W;
-  const c = (bl[0] - tl[0]) / H;
-  const d = (bl[1] - tl[1]) / H;
-  const poly = CORNERS.map(([x, y]) => `${x},${y}`).join(" ");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
-<defs>
-<linearGradient id="wall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7d7468"/><stop offset="1" stop-color="#45403a"/></linearGradient>
-<linearGradient id="glare" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
-<clipPath id="board"><polygon points="${poly}"/></clipPath>
-</defs>
-<rect width="${W}" height="${H}" fill="url(#wall)"/>
-<polygon points="${tl[0] - 14},${tl[1] - 14} ${tr[0] + 14},${tr[1] - 14} ${br[0] + 14},${br[1] + 14} ${bl[0] - 14},${bl[1] + 14}" fill="#b8bcc2"/>
-<polygon points="${poly}" fill="#f4f5f2"/>
-<g clip-path="url(#board)"><g transform="matrix(${a} ${b} ${c} ${d} ${tl[0]} ${tl[1]})">${boardText(linhas)}</g><polygon points="${poly}" fill="url(#glare)"/></g>
-<rect x="260" y="760" width="680" height="26" rx="8" fill="#a3a7ad" opacity=".85"/>
-</svg>`;
-  return dataUrl(svg);
-}
-
-export function lousaPrevia(linhas: string[], destacar = false): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
-<rect width="${W}" height="${H}" fill="#f7f8f5"/>
-${destacar ? boardMarks(linhas) : ""}${boardText(linhas)}
-</svg>`;
-  return dataUrl(svg);
-}
-
-export function lousaMarkdown(demo: LousaDemo): string {
-  return `\`\`\`text\n${demo.linhas.join("\n")}\n\`\`\`\n`;
 }

@@ -30,7 +30,6 @@ type NoNota = {
   nome: string;
   nivel: number;
   paiId: string | null;
-  lousa: boolean;
 };
 
 type No = NoPasta | NoNota;
@@ -130,7 +129,6 @@ function construirNos(
         nome: nota.titulo || "Sem título",
         nivel,
         paiId: pai,
-        lousa: Boolean(nota.lousaId),
       });
     }
   };
@@ -506,7 +504,7 @@ export function ArvoreNotas({
                 <span className="d-tree-chev d-vazio" aria-hidden="true" />
               )}
               <span className={`d-tree-ic${no.tipo === "pasta" ? " d-pasta" : ""}`} aria-hidden="true">
-                <Ic name={no.tipo === "pasta" ? "folder" : no.lousa ? "camera" : "notes"} size={16} />
+                <Ic name={no.tipo === "pasta" ? "folder" : "notes"} size={16} />
               </span>
               {editando ? (
                 <EditorDeNome

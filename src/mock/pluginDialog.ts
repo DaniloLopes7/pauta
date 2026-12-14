@@ -1,11 +1,3 @@
-const FOTOS = [
-  "/home/maria/Fotos/lousa-engenharia-de-software.jpg",
-  "/home/maria/Fotos/lousa-banco-de-dados.jpg",
-  "/home/maria/Fotos/lousa-programacao-web.jpg",
-];
-
-let fotoIndex = 0;
-
 type OpenOptions = {
   directory?: boolean;
   filters?: Array<{ name: string; extensions: string[] }>;
@@ -19,11 +11,6 @@ export async function open(
     return null;
   }
   const extensions = (filters ?? []).flatMap((filter) => filter.extensions);
-  if (extensions.includes("jpg")) {
-    const foto = FOTOS[fotoIndex % FOTOS.length];
-    fotoIndex += 1;
-    return foto;
-  }
   if (extensions.includes("md")) {
     return "/home/maria/Documentos/resumo-de-aula.md";
   }

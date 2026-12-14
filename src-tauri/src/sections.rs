@@ -863,6 +863,7 @@ async fn fetch_materials(
     state: &AppState,
     page: &scrape::GxPage,
     outcome: &GxOutcome,
+    falhas: &mut Vec<String>,
 ) -> (Vec<Material>, Option<String>) {
     let Some(discipline_state) = discipline_state(outcome) else {
         return (
@@ -884,6 +885,12 @@ async fn fetch_materials(
         .unwrap_or_default();
     let mut materials = Vec::new();
     let mut failures = Vec::new();
+    if disciplines.is_empty() {
+        return (
+            materials,
+            Some("nenhuma disciplina encontrada.".to_string()),
+        );
+    }
 
     for discipline in &disciplines {
         let code =
@@ -903,7 +910,10 @@ async fn fetch_materials(
             .await
         {
             Ok(result) => materials.extend(parse_materials(&result, discipline)),
-            Err(error) => failures.push(format!("{code}: {error}")),
+            Err(error) => {
+                failures.push(format!("{code}: {error}"));
+                falhas.push(code);
+            }
         }
     }
 
@@ -922,6 +932,7 @@ async fn fetch_materials(
 pub async fn download_siga_material(
     state: &AppState,
     download_ref: &str,
+    limit: Option<usize>,
 ) -> Result<(Vec<u8>, Option<String>, Option<String>, Option<String>), String> {
     let reference = download_ref.trim();
     if !reference.starts_with(MATERIAL_DOWNLOAD_PREFIX) {
@@ -1001,15 +1012,12 @@ pub async fn download_siga_material(
         .get(reqwest::header::CONTENT_DISPOSITION)
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|error| format!("baixar material: {error}"))?;
+    let bytes = crate::download::read_material(response, limit).await?;
     if bytes.is_empty() {
         return Err("o SIGA retornou um arquivo vazio.".to_string());
     }
 
-    Ok((bytes.to_vec(), content_type, disposition, suggested_name))
+    Ok((bytes, content_type, disposition, suggested_name))
 }
 
 #[tauri::command]
@@ -1041,6 +1049,89 @@ fn sessao_degradada(atual: &StudentData, anterior: Option<&StudentData>) -> bool
     !atual.has_academic_data()
         && !atual.errors.is_empty()
         && anterior.is_some_and(StudentData::has_academic_data)
+}
+
+fn semestre(data: &str) -> Option<(i32, u8)> {
+    use chrono::Datelike;
+    let local = chrono::DateTime::parse_from_rfc3339(data)
+        .ok()?
+        .with_timezone(&chrono::FixedOffset::west_opt(3 * 3600)?);
+    Some(match local.month() {
+        1 => (local.year() - 1, 2),
+        2..=7 => (local.year(), 1),
+        _ => (local.year(), 2),
+    })
+}
+
+pub(crate) fn mesmo_vinculo(atual: &StudentData, anterior: &StudentData) -> bool {
+    let (Some(a), Some(b)) = (&atual.profile, &anterior.profile) else {
+        return false;
+    };
+    let Some(ra) = a.ra.as_deref().map(str::trim).filter(|ra| !ra.is_empty()) else {
+        return false;
+    };
+    let Some(periodo) = semestre(&atual.fetched_at) else {
+        return false;
+    };
+    b.ra.as_deref().map(str::trim) == Some(ra)
+        && a.course == b.course
+        && a.unit == b.unit
+        && semestre(&anterior.fetched_at) == Some(periodo)
+}
+
+fn completar_secoes(atual: &mut StudentData, anterior: &StudentData, falhas: &[String]) {
+    if atual.errors.is_empty() || !mesmo_vinculo(atual, anterior) {
+        return;
+    }
+    let falhou = |prefixo: &str| atual.errors.iter().any(|e| e.starts_with(prefixo));
+    let mut mantidas = Vec::new();
+    if falhou("notas:") && !anterior.grades.is_empty() {
+        atual.grades.clone_from(&anterior.grades);
+        mantidas.push("notas");
+    }
+    if falhou("faltas:") && !anterior.absences.is_empty() {
+        atual.absences.clone_from(&anterior.absences);
+        mantidas.push("faltas");
+    }
+    if falhou("faltas:") && atual.lessons.is_empty() && !anterior.lessons.is_empty() {
+        atual.lessons.clone_from(&anterior.lessons);
+        mantidas.push("aulas");
+    }
+    if falhou("horario:") && !anterior.schedule.is_empty() {
+        atual.schedule.clone_from(&anterior.schedule);
+        mantidas.push("horário");
+    }
+    if falhou("historico:") && !anterior.history.is_empty() {
+        atual.history.clone_from(&anterior.history);
+        mantidas.push("histórico");
+    }
+    if falhou("materiais:") {
+        let antes = atual.materials.len();
+        atual.materials.extend(
+            anterior
+                .materials
+                .iter()
+                .filter(|item| {
+                    falhas.is_empty()
+                        || falhas.iter().any(|codigo| {
+                            codigo == item.discipline_code.as_deref().unwrap_or("disciplina")
+                        })
+                })
+                .cloned(),
+        );
+        if atual.materials.len() > antes {
+            mantidas.push("materiais");
+        }
+    }
+    if !mantidas.is_empty() {
+        atual.errors.insert(
+            0,
+            format!(
+                "Atualização parcial. Dados anteriores mantidos para {}.",
+                mantidas.join(", ")
+            ),
+        );
+    }
 }
 
 async fn fetch_data_inner(app: &AppHandle, state: &AppState) -> Result<StudentData, String> {
@@ -1116,9 +1207,11 @@ async fn fetch_data_inner(app: &AppHandle, state: &AppState) -> Result<StudentDa
         }
     };
 
+    let mut falhas_materiais = Vec::new();
     let materials = match fetch_click_page(state, BTN_DISCIPLINAS).await {
         Ok((page, outcome)) => {
-            let (materials, error) = fetch_materials(state, &page, &outcome).await;
+            let (materials, error) =
+                fetch_materials(state, &page, &outcome, &mut falhas_materiais).await;
             if let Some(error) = error {
                 errors.push(format!("materiais: {error}"));
             }
@@ -1153,9 +1246,18 @@ async fn fetch_data_inner(app: &AppHandle, state: &AppState) -> Result<StudentDa
         ));
     }
 
-    let anterior = crate::db::latest_data(app).ok().flatten();
+    let anterior = match crate::db::latest_data(app) {
+        Ok(anterior) => anterior,
+        Err(error) => {
+            data.errors.push(format!("cache: {error}"));
+            return Ok(data);
+        }
+    };
     if sessao_degradada(&data, anterior.as_ref()) {
         return Err(SESSAO_DEGRADADA.to_string());
+    }
+    if let Some(anterior) = anterior.as_ref() {
+        completar_secoes(&mut data, anterior, &falhas_materiais);
     }
 
     match crate::db::store_snapshot(app, &data) {
@@ -1198,6 +1300,39 @@ mod tests {
             },
             errors,
         }
+    }
+
+    #[test]
+    fn usa_cache_so_para_falhas_do_mesmo_vinculo_e_semestre() {
+        let mut anterior = dados(true, vec![]);
+        anterior.fetched_at = "2026-08-01T03:00:00Z".into();
+        anterior.profile = serde_json::from_str(r#"{"ra":"teste","indexes":[]}"#).unwrap();
+        anterior.schedule = serde_json::from_str(r#"[{"day":"Seg"}]"#).unwrap();
+        anterior.materials =
+            serde_json::from_str(r#"[{"disciplineCode":"A"},{"disciplineCode":"B"}]"#).unwrap();
+        let mut atual = dados(
+            false,
+            vec!["horario: falha".into(), "materiais: falha".into()],
+        );
+        atual.fetched_at = "2027-01-03T12:00:00Z".into();
+        atual.materials =
+            serde_json::from_str(r#"[{"disciplineCode":"B","title":"novo"}]"#).unwrap();
+        completar_secoes(&mut atual, &anterior, &[]);
+        assert!(atual.schedule.is_empty());
+        atual.profile = serde_json::from_str(r#"{"ra":"outra","indexes":[]}"#).unwrap();
+        completar_secoes(&mut atual, &anterior, &[]);
+        assert!(atual.schedule.is_empty());
+        atual.profile = anterior.profile.clone();
+        let mut seguinte = atual.clone();
+        seguinte.fetched_at = "2027-02-01T03:00:00Z".into();
+        completar_secoes(&mut seguinte, &anterior, &[]);
+        assert!(seguinte.schedule.is_empty());
+        completar_secoes(&mut atual, &anterior, &["A".into()]);
+        assert_eq!(atual.schedule.len(), 1);
+        assert_eq!(atual.materials.len(), 2);
+        assert_eq!(atual.materials[0].title.as_deref(), Some("novo"));
+        assert!(atual.lessons.is_empty());
+        assert!(atual.errors[0].starts_with("Atualização parcial."));
     }
 
     #[test]

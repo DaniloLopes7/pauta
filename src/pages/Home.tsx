@@ -5,6 +5,7 @@ import {
   agendaBlocks,
   dayKeyFromDate,
   dayLabel,
+  lessonDate,
   nextClass,
   overallAverage,
   relativeDayLabel,
@@ -28,7 +29,6 @@ import {
   formatGrade,
   greeting,
   longDate,
-  parseDate,
   shortDate,
   startOfDay,
   timeToMinutes,
@@ -98,6 +98,7 @@ export function Home({ data }: HomeProps) {
   useDismiss(custOpen, closeCust, ".d-anchor");
 
   const summary = absenceSummary(data.absences);
+  const closest = summary.closest;
   const upcoming = nextClass(data.schedule, now);
   const deadlines = upcomingDeadlines(data, now);
   const week = weekOverview(data.schedule, now);
@@ -348,21 +349,14 @@ export function Home({ data }: HomeProps) {
           <span className="d-lab">Faltas</span>
           <span className="d-val">
             {summary.total}
-            {summary.missing === 0 ? (
-              <small> de {summary.allowed}</small>
-            ) : null}
+            <small> no semestre</small>
           </span>
-          {summary.missing === 0 ? (
-            <Bar
-              pct={summary.allowed > 0 ? (summary.total / summary.allowed) * 100 : 0}
-            />
-          ) : null}
           <span className="d-hint">
             {summary.missing > 0
-              ? "Atualize os dados para calcular o limite."
+              ? "Atualize os dados para calcular o limite de cada matéria."
               : summary.attention > 0
-                ? `Restam ${summary.left}. ${summary.attention} ${summary.attention === 1 ? "matéria" : "matérias"} em atenção.`
-                : `Restam ${summary.left}. Nenhuma matéria em risco.`}
+                ? `${summary.attention} ${summary.attention === 1 ? "matéria" : "matérias"} perto do limite.${closest ? ` Mais perto: ${shortDisciplineName(closest.item.name, closest.item.code)}, ${closest.item.absences} de ${closest.limit}.` : ""}`
+                : "Nenhuma matéria perto do limite de faltas."}
           </span>
         </button>
         <button
@@ -565,7 +559,7 @@ export function Home({ data }: HomeProps) {
           meta: `${shortDisciplineName(material.disciplineName, material.disciplineCode)}${material.kind ? ` · ${material.kind}` : ""}`,
         }))
       : data.lessons.slice(0, 3).map((lesson, index) => {
-          const date = parseDate(lesson.date ?? lesson.realizedAt);
+          const date = lessonDate(lesson);
           return {
             key: `${lesson.id ?? lesson.title}-${index}`,
             title: lesson.title ?? "Aula sem título",

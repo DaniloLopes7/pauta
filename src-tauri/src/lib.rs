@@ -9,7 +9,6 @@ mod google_calendar;
 mod google_ia;
 mod login;
 mod login_assist;
-mod lousa;
 mod notes;
 mod notifications;
 mod office;
@@ -168,6 +167,7 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(session::AppState::new());
 
@@ -202,7 +202,6 @@ pub fn run() {
             }
 
             start_auto_refresh(app.handle().clone());
-            lousa::start_worker(app.handle().clone());
 
             Ok(())
         })
@@ -240,6 +239,8 @@ pub fn run() {
             prefs::definir_preferencias,
             sections::fetch_student_data,
             download::download_material,
+            download::open_cached_material,
+            download::save_material_as,
             download::open_material_link,
             google_calendar::get_google_calendar_status,
             google_calendar::save_google_calendar_credentials,
@@ -274,12 +275,6 @@ pub fn run() {
             google_ia::testar_google_ia,
             google_ia::desconectar_google_ia,
             google_ia::definir_recurso_google_ia,
-            lousa::validar_foto_lousa,
-            lousa::salvar_foto_lousa,
-            lousa::listar_lousas,
-            lousa::obter_lousa,
-            lousa::reprocessar_lousa,
-            lousa::vincular_lousa,
             chat::chat_enviar,
             chat::chat_decidir_acesso,
             chat::chat_ver_contexto,

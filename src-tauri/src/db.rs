@@ -288,7 +288,12 @@ fn diff(previous: &StudentData, current: &StudentData) -> Vec<(String, String)> 
         }
     }
 
-    if !current.materials.is_empty() {
+    let materiais_incompletos = previous
+        .errors
+        .iter()
+        .chain(&current.errors)
+        .any(|error| error.starts_with("materiais:"));
+    if !materiais_incompletos && !current.materials.is_empty() {
         let previous_materials: HashSet<String> =
             previous.materials.iter().filter_map(material_key).collect();
         let current_materials: HashSet<String> =
@@ -400,6 +405,7 @@ pub fn store_snapshot(app: &AppHandle, data: &StudentData) -> Result<Vec<Change>
         .and_then(|raw| serde_json::from_str::<StudentData>(raw).ok());
     let changes = previous
         .as_ref()
+        .filter(|previous| crate::sections::mesmo_vinculo(data, previous))
         .map(|previous| diff(previous, data))
         .unwrap_or_default();
 
@@ -416,22 +422,28 @@ pub fn store_snapshot(app: &AppHandle, data: &StudentData) -> Result<Vec<Change>
         .map_err(|error| format!("salvar snapshot: {error}"))?;
     let snapshot_id = transaction.last_insert_rowid();
 
-    for (kind, summary) in &changes {
-        transaction
-            .execute(
-                "INSERT INTO changes (detected_at, snapshot_id, kind, summary) VALUES (?1, ?2, ?3, ?4)",
-                params![data.fetched_at, snapshot_id, kind, summary],
-            )
-            .map_err(|error| format!("salvar mudanca: {error}"))?;
+    let mut saved = Vec::with_capacity(changes.len());
+    if !changes.is_empty() {
+        let mut insert = transaction
+            .prepare("INSERT INTO changes (detected_at, snapshot_id, kind, summary) VALUES (?1, ?2, ?3, ?4)")
+            .map_err(|error| format!("preparar mudancas: {error}"))?;
+        for (kind, summary) in changes {
+            insert
+                .execute(params![data.fetched_at, snapshot_id, kind, summary])
+                .map_err(|error| format!("salvar mudanca: {error}"))?;
+            saved.push(Change {
+                id: transaction.last_insert_rowid(),
+                detected_at: data.fetched_at.clone(),
+                kind,
+                summary,
+            });
+        }
     }
     transaction
         .commit()
         .map_err(|error| format!("confirmar transacao: {error}"))?;
-
-    if changes.is_empty() {
-        return Ok(Vec::new());
-    }
-    recent_changes(app, changes.len())
+    saved.reverse();
+    Ok(saved)
 }
 
 pub fn latest_data(app: &AppHandle) -> Result<Option<StudentData>, String> {
@@ -451,25 +463,6 @@ pub fn latest_data(app: &AppHandle) -> Result<Option<StudentData>, String> {
         }
     }
     Ok(None)
-}
-
-pub fn recent_changes(app: &AppHandle, limit: usize) -> Result<Vec<Change>, String> {
-    let connection = connect(app)?;
-    let mut statement = connection
-        .prepare("SELECT id, detected_at, kind, summary FROM changes ORDER BY id DESC LIMIT ?1")
-        .map_err(|error| format!("preparar consulta: {error}"))?;
-    let rows = statement
-        .query_map([limit as i64], |row| {
-            Ok(Change {
-                id: row.get(0)?,
-                detected_at: row.get(1)?,
-                kind: row.get(2)?,
-                summary: row.get(3)?,
-            })
-        })
-        .map_err(|error| format!("consultar mudancas: {error}"))?;
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("ler mudancas: {error}"))
 }
 
 #[tauri::command]
@@ -779,6 +772,12 @@ mod tests {
                 .any(|text| text.contains("Material removido"))
         );
         assert!(summaries.iter().any(|text| text.contains("Aula removida")));
+
+        current.errors.push("materiais: falha parcial".into());
+        for changes in [diff(&previous, &current), diff(&current, &previous)] {
+            assert!(changes.iter().all(|(kind, _)| kind != "material"));
+            assert!(changes.iter().any(|(kind, _)| kind == "lesson"));
+        }
     }
 
     #[test]

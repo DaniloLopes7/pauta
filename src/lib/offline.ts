@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { formatOfMaterial } from "../components/FileIcon";
 import type { Material, StudentData } from "../types";
 import type { OfflineState } from "./appContext";
 import {
@@ -33,6 +34,7 @@ export function useOffline(
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const runningRef = useRef(false);
+  const generation = useRef(0);
   const filesRef = useRef(files);
   filesRef.current = files;
 
@@ -45,6 +47,9 @@ export function useOffline(
   }, []);
 
   const clear = useCallback(() => {
+    generation.current++;
+    filesRef.current = {};
+    setProgress({ done: 0, total: 0 });
     saveOffline({});
     setFiles({});
   }, []);
@@ -61,6 +66,7 @@ export function useOffline(
       return;
     }
     runningRef.current = true;
+    const pedido = generation.current;
     setRunning(true);
     setProgress({ done: 0, total: pending.length });
     let done = 0;
@@ -72,11 +78,14 @@ export function useOffline(
           discipline: material.disciplineName ?? material.disciplineCode ?? null,
           title: material.title ?? material.fileName ?? "Material",
           abrir: false,
+          pdf: formatOfMaterial(material) === "pdf",
         });
+        if (pedido !== generation.current) break;
         register(materialKey(material), path);
       } catch (error) {
         void error;
       }
+      if (pedido !== generation.current) break;
       done += 1;
       setProgress({ done, total: pending.length });
     }

@@ -205,9 +205,7 @@ fn client_credentials(store: &GoogleStore) -> Result<(String, String), String> {
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
         .or_else(|| env_value(&["PAUTA_GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_ID"]))
-        .ok_or_else(|| {
-            "Google Calendar não está configurado neste build da Pauta.".to_string()
-        })?;
+        .ok_or_else(|| "Google Calendar não está configurado neste build da Pauta.".to_string())?;
     let client_secret = store
         .client_secret
         .as_deref()
@@ -1018,11 +1016,19 @@ fn appointment_from(item: &Value, calendar: &ImportedCalendar) -> Option<GoogleA
     })
 }
 
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoogleAppointments {
+    items: Vec<GoogleAppointment>,
+    failed_calendar_ids: Vec<String>,
+    error: Option<String>,
+}
+
 #[tauri::command]
 pub async fn buscar_compromissos_google(
     time_min: String,
     time_max: String,
-) -> Result<Vec<GoogleAppointment>, String> {
+) -> Result<GoogleAppointments, String> {
     DateTime::parse_from_rfc3339(&time_min)
         .map_err(|_| "Período inválido para buscar compromissos.".to_string())?;
     DateTime::parse_from_rfc3339(&time_max)
@@ -1030,14 +1036,15 @@ pub async fn buscar_compromissos_google(
     let _guard = GOOGLE_IO.lock().await;
     let mut store = load_store()?;
     if store.import_calendars.is_empty() {
-        return Ok(Vec::new());
+        return Ok(GoogleAppointments::default());
     }
     let (client, token) = read_session(&mut store).await?;
     let calendars = store.import_calendars.clone();
     let mut all: Vec<GoogleAppointment> = Vec::new();
     let mut failure: Option<String> = None;
-    let mut succeeded = false;
+    let mut failed_calendar_ids = Vec::new();
     for calendar in &calendars {
+        let inicio = all.len();
         let url = format!(
             "{CALENDAR_API}/calendars/{}/events",
             encode_path(&calendar.id)
@@ -1100,15 +1107,26 @@ pub async fn buscar_compromissos_google(
                 break;
             }
         }
-        if ok {
-            succeeded = true;
+        if !ok || page.is_some() || all.len() > 2000 {
+            if ok {
+                failure =
+                    Some("Há compromissos demais para atualizar o período inteiro.".to_string());
+            }
+            all.truncate(inicio);
+            failed_calendar_ids.push(calendar.id.clone());
         }
     }
-    if !succeeded && let Some(message) = failure {
-        return Err(message);
+    if let Some(message) = failure
+        .as_ref()
+        .filter(|s| s.contains("GOOGLE_SEM_LEITURA"))
+    {
+        return Err(message.clone());
     }
-    all.truncate(2000);
-    Ok(all)
+    Ok(GoogleAppointments {
+        items: all,
+        failed_calendar_ids,
+        error: failure,
+    })
 }
 
 #[cfg(test)]

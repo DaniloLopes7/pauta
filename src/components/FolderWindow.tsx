@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Material } from "../types";
 import { parseDate, shortDate } from "../lib/format";
-import { ExploradorBase, type LinhaExplorador } from "./ExploradorBase";
+import { isDownloadable } from "../lib/offline";
+import {
+  ExploradorBase,
+  type AcaoExplorador,
+  type LinhaExplorador,
+} from "./ExploradorBase";
 import { formatLabel, formatOfMaterial } from "./FileIcon";
 
 type FolderWindowProps = {
@@ -12,6 +17,10 @@ type FolderWindowProps = {
   isStored: (material: Material) => boolean;
   isBusy: (material: Material) => boolean;
   onOpenItem: (material: Material) => void;
+  onSaveItem: (material: Material) => void;
+  onDownloadItem?: (material: Material) => void;
+  onRevealItem?: (material: Material) => void;
+  error: string | null;
   onClose: () => void;
 };
 
@@ -30,6 +39,10 @@ export function FolderWindow({
   isStored,
   isBusy,
   onOpenItem,
+  onSaveItem,
+  onDownloadItem,
+  onRevealItem,
+  error,
   onClose,
 }: FolderWindowProps) {
   const [query, setQuery] = useState("");
@@ -69,6 +82,43 @@ export function FolderWindow({
   }, [items, query, isBusy, isStored]);
 
   const find = (id: string) => entries.find((entry) => entry.linha.id === id)?.material;
+  const item = selected ? find(selected) : undefined;
+  const format = item && formatOfMaterial(item);
+
+  const menu = (linha: LinhaExplorador): AcaoExplorador[] => {
+    const material = find(linha.id);
+    if (!material) {
+      return [];
+    }
+    const stored = isStored(material);
+    const busy = isBusy(material);
+    const link = linha.tipo === "Link";
+    const acoes: AcaoExplorador[] = [
+      {
+        rotulo: stored || !link ? "Abrir" : "Abrir link",
+        icone: link && !stored ? "ext" : "file",
+        desabilitada: busy,
+        acao: () => onOpenItem(material),
+      },
+    ];
+    if (onDownloadItem && !link) {
+      acoes.push({
+        rotulo: busy ? "Baixando…" : stored ? "Já baixado" : "Baixar",
+        icone: "download",
+        desabilitada: busy || stored || !(material.downloadRef || material.url),
+        acao: () => onDownloadItem(material),
+      });
+    }
+    if (onRevealItem && !link) {
+      acoes.push({
+        rotulo: "Mostrar na pasta",
+        icone: "folder",
+        desabilitada: !stored,
+        acao: () => onRevealItem(material),
+      });
+    }
+    return acoes;
+  };
 
   return (
     <ExploradorBase
@@ -78,6 +128,30 @@ export function FolderWindow({
       linhas={entries.map((entry) => entry.linha)}
       consulta={query}
       onConsulta={setQuery}
+      selecionarNoToque
+      rodape={
+        <>
+          {error && <span className="d-fw-error" role="alert">{error}</span>}
+          {item && (isStored(item) || isDownloadable(item)) && (
+            <span className="d-fw-foot-a">
+              {format !== "link" && (
+                <button type="button" className="d-btn d-sm2" disabled={isBusy(item)} onClick={() => onSaveItem(item)}>
+                  Salvar como…
+                </button>
+              )}
+              {format === "pdf" && (
+                <button type="button" className="d-btn d-sm2" disabled={isBusy(item)}
+                  title="Abrir no visualizador de PDF do sistema para imprimir" onClick={() => onOpenItem(item)}>
+                  Imprimir
+                </button>
+              )}
+              <button type="button" className="d-btn d-sm2" disabled={isBusy(item)} onClick={() => onOpenItem(item)}>
+                Abrir
+              </button>
+            </span>
+          )}
+        </>
+      }
       selecionados={selected ? [selected] : []}
       onSelecionar={(id, somar) => setSelected((atual) => (somar && atual === id ? null : id))}
       onAbrir={(id) => {
@@ -97,6 +171,7 @@ export function FolderWindow({
         const material = find(linha.id);
         return material ? isBusy(material) : false;
       }}
+      menu={menu}
       vazio="Esta pasta está vazia"
       onFechar={onClose}
     />

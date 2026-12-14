@@ -1,15 +1,15 @@
 import { useCallback, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { openPath } from "@tauri-apps/plugin-opener";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { Material, StudentData } from "../types";
 import { shortDisciplineName } from "../lib/academic";
 import { useApp } from "../lib/appContext";
 import { useDarkScheme, useThemeTokens } from "../lib/hooks";
 import { materialKey } from "../lib/offline";
+import { hashString } from "../lib/hash";
 import { formatOfMaterial } from "../components/FileIcon";
 import {
   GlassFolder,
-  hashString,
   themeRecipe,
 } from "../components/GlassFolderCards";
 import { Ic } from "../components/Ic";
@@ -69,6 +69,7 @@ export function Materials({ data }: MaterialsProps) {
   const [errorUrl, setErrorUrl] = useState<string | null>(null);
 
   const closeFolder = useCallback(() => setOpenFolder(null), []);
+  const android = document.documentElement.dataset.platform === "android";
 
   const search = normalize(query.trim());
 
@@ -86,7 +87,7 @@ export function Materials({ data }: MaterialsProps) {
     }),
   );
 
-  const openMaterial = async (material: Material) => {
+  const openMaterial = async (material: Material, saveAs = false) => {
     const key = materialKey(material);
     if (loading[key]) {
       return;
@@ -94,17 +95,49 @@ export function Materials({ data }: MaterialsProps) {
     setError(null);
     setErrorUrl(null);
     const stored = offline.files[key];
-    if (stored) {
-      try {
-        await openPath(stored);
-        return;
-      } catch (openError) {
-        void openError;
-      }
-    }
-    if (!material.url && !material.downloadRef) {
+    if (!stored && !material.url && !material.downloadRef) {
       return;
     }
+    setLoading((current) => ({ ...current, [key]: true }));
+    try {
+      if (stored && !saveAs) {
+        const path = await invoke<string | null>("open_cached_material", { stored });
+        if (path) {
+          if (path !== stored) offline.register(key, path);
+          return;
+        }
+      }
+      const source = {
+        downloadRef: material.downloadRef,
+        url: material.url,
+        title: material.title ?? material.fileName ?? "Material",
+        pdf: formatOfMaterial(material) === "pdf",
+      };
+      if (saveAs) {
+        await invoke("save_material_as", { ...source, stored: stored ?? null });
+        return;
+      }
+      const path = await invoke<string>("download_material", {
+        ...source,
+        discipline: material.disciplineName ?? material.disciplineCode ?? null,
+        abrir: true,
+      });
+      offline.register(key, path);
+    } catch (downloadError) {
+      setError(`Não foi possível ${saveAs ? "salvar" : "abrir"} “${material.title ?? "o material"}”: ${errorText(downloadError)}`);
+      setErrorUrl(material.downloadRef ? null : material.url);
+    } finally {
+      setLoading((current) => ({ ...current, [key]: false }));
+    }
+  };
+
+  const downloadMaterial = async (material: Material) => {
+    const key = materialKey(material);
+    if (loading[key] || offline.files[key] || (!material.url && !material.downloadRef)) {
+      return;
+    }
+    setError(null);
+    setErrorUrl(null);
     setLoading((current) => ({ ...current, [key]: true }));
     try {
       const path = await invoke<string>("download_material", {
@@ -112,14 +145,28 @@ export function Materials({ data }: MaterialsProps) {
         url: material.url,
         discipline: material.disciplineName ?? material.disciplineCode ?? null,
         title: material.title ?? material.fileName ?? "Material",
-        abrir: true,
+        abrir: false,
       });
       offline.register(key, path);
     } catch (downloadError) {
-      setError(`Não foi possível abrir “${material.title ?? "o material"}”: ${errorText(downloadError)}`);
+      setError(`Não foi possível baixar “${material.title ?? "o material"}”: ${errorText(downloadError)}`);
       setErrorUrl(material.downloadRef ? null : material.url);
     } finally {
       setLoading((current) => ({ ...current, [key]: false }));
+    }
+  };
+
+  const revealMaterial = async (material: Material) => {
+    const stored = offline.files[materialKey(material)];
+    if (!stored) {
+      return;
+    }
+    setError(null);
+    setErrorUrl(null);
+    try {
+      await revealItemInDir(stored);
+    } catch (revealError) {
+      setError(`Não foi possível mostrar o arquivo na pasta: ${errorText(revealError)}`);
     }
   };
 
@@ -237,7 +284,11 @@ export function Materials({ data }: MaterialsProps) {
                     name: item.title ?? item.fileName ?? "Material",
                     meta: formatOfMaterial(item).toUpperCase(),
                   }))}
-                  onOpen={() => setOpenFolder(group.key)}
+                  onOpen={() => {
+                    setError(null);
+                    setErrorUrl(null);
+                    setOpenFolder(group.key);
+                  }}
                 />
               </div>
             );
@@ -253,6 +304,10 @@ export function Materials({ data }: MaterialsProps) {
         isStored={(material) => Boolean(offline.files[materialKey(material)])}
         isBusy={(material) => Boolean(loading[materialKey(material)])}
         onOpenItem={(material) => void openMaterial(material)}
+        onSaveItem={(material) => void openMaterial(material, true)}
+        onDownloadItem={(material) => void downloadMaterial(material)}
+        onRevealItem={android ? undefined : (material) => void revealMaterial(material)}
+        error={error}
         onClose={closeFolder}
       />
     </div>

@@ -114,6 +114,10 @@ execFileSync("npx", ["tauri", "build", "--bundles", "deb"], {
   stdio: "inherit",
   env: buildEnv,
 });
+execFileSync(process.execPath, ["scripts/check-deb.mjs", builtDebPath, next], {
+  cwd: root,
+  stdio: "inherit",
+});
 execFileSync(
   "npx",
   [
@@ -143,5 +147,5 @@ renameSync(builtExePath, exePath);
 
 console.log(`\nPacote Linux: ${debPath}`);
 console.log(`Instalador Windows: ${exePath}`);
-console.log(`\nPara instalar no Linux:\nsudo dpkg -i ${debPath}`);
+console.log(`\nPara instalar no Linux com as dependências:\nsudo apt install "${debPath}"`);
 console.log(`\nNo Windows, execute o instalador .exe gerado.\n`);

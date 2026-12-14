@@ -116,7 +116,7 @@ function normalizeFormat(value: string | null | undefined): FileFormat | null {
 function extensionOf(value: string | null | undefined): string | null {
   const clean = (value ?? "").split(/[?#]/)[0] ?? "";
   const match = /\.([a-z0-9]{1,5})$/i.exec(clean);
-  return match ? (match[1] ?? null) : null;
+  return match?.[1]?.toLowerCase() ?? null;
 }
 
 export function formatFromLabel(label?: string | null): FileFormat {
@@ -124,9 +124,17 @@ export function formatFromLabel(label?: string | null): FileFormat {
 }
 
 export function formatOfMaterial(material: Material): FileFormat {
+  if (
+    extensionOf(material.fileName) === "pdf" ||
+    extensionOf(material.url) === "pdf" ||
+    normalizeFormat(material.kind) === "pdf"
+  ) {
+    return "pdf";
+  }
   const isLink =
-    (material.kind ?? "").toLowerCase() === "link" ||
-    Boolean(material.url && !material.downloadRef && !extensionOf(material.url));
+    !material.downloadRef &&
+    ((material.kind ?? "").toLowerCase() === "link" ||
+      Boolean(material.url && !extensionOf(material.url)));
   if (isLink) {
     return "link";
   }

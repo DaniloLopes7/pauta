@@ -11,17 +11,14 @@ const CFG_MODELOS: &str = "google_ia_modelos";
 const CFG_VALIDADO: &str = "google_ia_validado_em";
 const CFG_ERRO: &str = "google_ia_ultimo_erro";
 const CFG_CONSENTIMENTO: &str = "google_ia_privacidade_aceita_em";
-const CFG_RECURSO_LOUSA: &str = "recurso_lousa_ativo";
 const CFG_RECURSO_CHAT: &str = "recurso_chat_ativo";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GoogleIaStatus {
-    pub lousa_disponivel: bool,
     pub conectado: bool,
     pub chave_configurada: bool,
     pub chave_mascarada: Option<String>,
-    pub recurso_lousa: bool,
     pub recurso_chat: bool,
     pub ultimo_erro: Option<String>,
     pub validado_em: Option<String>,
@@ -96,11 +93,9 @@ pub fn status(app: &AppHandle) -> Result<GoogleIaStatus, String> {
     let ultimo_erro = config_get(app, CFG_ERRO);
     let conectado = key.is_some() && validado_em.is_some() && ultimo_erro.is_none();
     Ok(GoogleIaStatus {
-        lousa_disponivel: cfg!(desktop),
         conectado,
         chave_configurada: key.is_some(),
         chave_mascarada: key.as_deref().map(mask),
-        recurso_lousa: config_get(app, CFG_RECURSO_LOUSA).as_deref() == Some("true"),
         recurso_chat: config_get(app, CFG_RECURSO_CHAT).as_deref() == Some("true"),
         ultimo_erro,
         validado_em,
@@ -114,17 +109,13 @@ pub fn is_connected(app: &AppHandle) -> bool {
         && config_get(app, CFG_ERRO).is_none()
 }
 
-pub fn lousa_ativo(app: &AppHandle) -> bool {
-    config_get(app, CFG_RECURSO_LOUSA).as_deref() == Some("true")
-}
-
 pub fn chat_ativo(app: &AppHandle) -> bool {
     config_get(app, CFG_RECURSO_CHAT).as_deref() == Some("true")
 }
 
 pub fn api_key(_app: &AppHandle) -> Result<String, String> {
     stored_key().ok_or_else(|| {
-        "IA_NAO_CONECTADO: Conecte o Google em Integrações para usar a lousa.".to_string()
+        "IA_NAO_CONECTADO: Conecte o Google em Integrações para usar o chat.".to_string()
     })
 }
 
@@ -153,20 +144,11 @@ pub fn clear_key(app: &AppHandle) -> Result<(), String> {
         CFG_VALIDADO,
         CFG_ERRO,
         CFG_CONSENTIMENTO,
-        CFG_RECURSO_LOUSA,
         CFG_RECURSO_CHAT,
     ] {
         config_del(app, key);
     }
     Ok(())
-}
-
-fn lousa_only_on_desktop() -> Result<(), String> {
-    if cfg!(desktop) {
-        Ok(())
-    } else {
-        Err("IA_INDISPONIVEL: a foto da lousa está disponível apenas no computador.".to_string())
-    }
 }
 
 #[tauri::command]
@@ -242,13 +224,9 @@ pub fn definir_recurso_google_ia(
     ativo: bool,
 ) -> Result<GoogleIaStatus, String> {
     let chave = match recurso.as_str() {
-        "foto_lousa" => CFG_RECURSO_LOUSA,
         "chat" => CFG_RECURSO_CHAT,
         _ => return Err("Recurso desconhecido.".to_string()),
     };
-    if recurso == "foto_lousa" {
-        lousa_only_on_desktop()?;
-    }
     if ativo && !is_connected(&app) {
         return Err("IA_NAO_CONECTADO: Conecte o Google em Integrações.".to_string());
     }

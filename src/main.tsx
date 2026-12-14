@@ -8,6 +8,12 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 
+const Agentation = import.meta.env.DEV
+  ? React.lazy(() =>
+      import("agentation").then((modulo) => ({ default: modulo.Agentation })),
+    )
+  : null;
+
 const ehAndroid =
   /Android/i.test(navigator.userAgent) ||
   (location.hostname === "tauri.localhost" && !/^Win/i.test(navigator.platform));
@@ -35,8 +41,25 @@ if (ehAndroid) {
   document.addEventListener("focusout", () => window.setTimeout(medirTeclado, 100));
 }
 
+document.addEventListener("contextmenu", (evento) => {
+  const alvo = evento.target;
+  const editavel =
+    alvo instanceof HTMLInputElement ||
+    alvo instanceof HTMLTextAreaElement ||
+    (alvo instanceof HTMLElement && alvo.isContentEditable);
+  const selecao = window.getSelection()?.toString().trim();
+  if (!editavel && !selecao) {
+    evento.preventDefault();
+  }
+});
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <App />
+    {Agentation ? (
+      <React.Suspense fallback={null}>
+        <Agentation endpoint="http://localhost:4747" />
+      </React.Suspense>
+    ) : null}
   </React.StrictMode>,
 );

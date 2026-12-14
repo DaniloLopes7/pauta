@@ -126,7 +126,6 @@ export type NotaResumo = {
   trecho: string;
   disciplinaCodigo: string | null;
   disciplinaNome: string | null;
-  lousaId: string | null;
   criadaEm: string;
   atualizadaEm: string;
 };
@@ -137,60 +136,18 @@ export type Nota = {
   conteudo: string;
   disciplinaCodigo: string | null;
   disciplinaNome: string | null;
-  aulaChave: string | null;
-  lousaId: string | null;
   criadaEm: string;
   atualizadaEm: string;
 };
 
 export type GoogleIaStatus = {
-  lousaDisponivel: boolean;
   conectado: boolean;
   chaveConfigurada: boolean;
   chaveMascarada: string | null;
-  recursoLousa: boolean;
   recursoChat: boolean;
   ultimoErro: string | null;
   validadoEm: string | null;
   privacidadeAceitaEm: string | null;
-};
-
-export type AulaCandidata = {
-  chave: string;
-  rotulo: string;
-  disciplinaCodigo: string | null;
-  disciplinaNome: string | null;
-};
-
-export type ValidacaoLousa = {
-  estado: "aceita" | "aviso" | "recusada";
-  motivos: string[];
-  porcentagemCoberta: number;
-  precisaAjuste: boolean;
-  confianca: number;
-  cantos: Array<[number, number]>;
-  previa: string;
-  original: string;
-  mascara: string;
-  capturadaEm: string;
-  aulas: AulaCandidata[];
-  permitirAceitar: boolean;
-};
-
-export type Lousa = {
-  id: string;
-  notaId: string | null;
-  status: "na_fila" | "processando" | "pronta" | "erro";
-  capturadaEm: string;
-  disciplinaCodigo: string | null;
-  disciplinaNome: string | null;
-  aulaChave: string | null;
-  erro: string | null;
-  tentativas: number;
-  criadaEm: string;
-  atualizadaEm: string;
-  markdown: string | null;
-  previa: string | null;
 };
 
 export type ChatTurno = {

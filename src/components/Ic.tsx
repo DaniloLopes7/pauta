@@ -24,7 +24,6 @@ const PATHS: Record<string, string> = {
   ext: `<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>`,
   file: `<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/>`,
   plus: `<path d="M12 5v14M5 12h14"/>`,
-  camera: `<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>`,
   back: `<path d="M15 6l-6 6 6 6"/>`,
   folder: `<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`,
   sliders: `<path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/>`,

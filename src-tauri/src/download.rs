@@ -1,6 +1,9 @@
 use crate::session::AppState;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_fs::{FsExt, OpenOptions};
 use tauri_plugin_opener::OpenerExt;
 
 fn hex_value(byte: u8) -> Option<u8> {
@@ -73,10 +76,19 @@ fn sanitize(name: String) -> Option<String> {
             !character.is_control() && !matches!(character, ':' | '*' | '?' | '"' | '<' | '>' | '|')
         })
         .collect();
-    let cleaned = cleaned.trim().trim_matches('.').trim().to_string();
+    let mut cleaned = cleaned.trim().trim_matches('.').trim().to_string();
     if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
         None
     } else {
+        let stem = cleaned.split('.').next().unwrap_or_default().trim_end();
+        let upper = stem.to_ascii_uppercase();
+        let reserved = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || (upper.len() == 4
+                && (upper.starts_with("COM") || upper.starts_with("LPT"))
+                && matches!(upper.as_bytes()[3], b'1'..=b'9'));
+        if reserved {
+            cleaned.insert(0, '_');
+        }
         Some(cleaned)
     }
 }
@@ -143,11 +155,13 @@ fn material_filename(
     .find_map(sanitize)
     .unwrap_or_else(|| "material".to_string());
 
-    if Path::new(&name).extension().is_none() {
-        if let Some(extension) = extension {
-            name.push('.');
-            name.push_str(&extension);
-        }
+    if let Some(extension) = extension
+        && (extension_from_name(&name).is_none()
+            || (extension.eq_ignore_ascii_case("pdf")
+                && !name.to_ascii_lowercase().ends_with(".pdf")))
+    {
+        name.push('.');
+        name.push_str(&extension);
     }
     name
 }
@@ -269,17 +283,43 @@ fn open_android_file(path: &Path, mime_type: Option<&str>) -> Result<(), String>
 
 pub type MaterialBytes = (Vec<u8>, Option<String>, Option<String>, Option<String>);
 
+pub(crate) async fn read_material(
+    mut response: reqwest::Response,
+    limit: Option<usize>,
+) -> Result<Vec<u8>, String> {
+    const TOO_LARGE: &str = "CHAT_MATERIAL_GRANDE: Os arquivos juntos são grandes demais para enviar à IA (limite de 14 MB no total).";
+    let limit = limit.unwrap_or(usize::MAX);
+    let size = response.content_length().unwrap_or_default();
+    if size > limit as u64 {
+        return Err(TOO_LARGE.to_string());
+    }
+    let mut bytes = Vec::with_capacity(size.min(1024 * 1024) as usize);
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| friendly_error(&error))?
+    {
+        if chunk.len() > limit - bytes.len() {
+            return Err(TOO_LARGE.to_string());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 pub async fn fetch_material_bytes(
     state: &AppState,
     download_ref: Option<&str>,
     url: Option<&str>,
+    limit: Option<usize>,
 ) -> Result<MaterialBytes, String> {
     let reference = download_ref
         .map(str::trim)
         .filter(|value| !value.is_empty());
 
     if let Some(reference) = reference {
-        return crate::sections::download_siga_material(state, reference).await;
+        let _guard = crate::session::lock_siga_io().await;
+        return crate::sections::download_siga_material(state, reference, limit).await;
     }
 
     let Some(url) = url.map(str::trim).filter(|value| !value.is_empty()) else {
@@ -315,11 +355,111 @@ pub async fn fetch_material_bytes(
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
     let fallback_name = filename_from_url(response.url());
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|error| friendly_error(&error))?;
-    Ok((bytes.to_vec(), content_type, disposition, fallback_name))
+    let bytes = read_material(response, limit).await?;
+    Ok((bytes, content_type, disposition, fallback_name))
+}
+
+fn local_material_path(downloads: &Path, stored: &Path) -> Option<PathBuf> {
+    let relative = stored.strip_prefix(downloads).ok()?;
+    let suffix = relative.strip_prefix("Discens").ok();
+    let migrated = suffix.map(|rest| downloads.join("Pauta").join(rest));
+    for candidate in [Some(stored.to_owned()), migrated].into_iter().flatten() {
+        for name in ["Pauta", "Discens"] {
+            let root = downloads.join(name);
+            if !candidate.starts_with(&root) || !candidate.is_file() {
+                continue;
+            }
+            if candidate
+                .canonicalize()
+                .ok()?
+                .starts_with(root.canonicalize().ok()?)
+            {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn cached_material(app: &AppHandle, stored: &str) -> Option<MaterialBytes> {
+    let path = local_material_path(&app.path().download_dir().ok()?, Path::new(stored))?;
+    let name = path.file_name()?.to_str()?.to_owned();
+    Some((std::fs::read(path).ok()?, None, None, Some(name)))
+}
+
+#[tauri::command]
+pub async fn open_cached_material(
+    app: AppHandle,
+    stored: String,
+) -> Result<Option<String>, String> {
+    let downloads = app
+        .path()
+        .download_dir()
+        .map_err(|error| format!("pasta de downloads indisponível: {error}"))?;
+    let Some(path) = local_material_path(&downloads, Path::new(&stored)) else {
+        return Ok(None);
+    };
+    #[cfg(desktop)]
+    tauri_plugin_opener::open_path(&path, None::<&str>)
+        .map_err(|error| format!("não foi possível abrir a cópia local: {error}"))?;
+    #[cfg(target_os = "android")]
+    open_android_file(&path, None)?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+fn material_type<'a>(
+    bytes: &[u8],
+    mime: Option<&'a str>,
+    pdf: bool,
+) -> Result<Option<&'a str>, String> {
+    if bytes.starts_with(b"%PDF-") {
+        return Ok(Some("application/pdf"));
+    }
+    if pdf || extension_for(mime) == Some("pdf") {
+        return Err(
+            "O arquivo recebido não é um PDF válido. Atualize os dados e tente novamente.".into(),
+        );
+    }
+    Ok(mime)
+}
+
+#[tauri::command]
+pub async fn save_material_as(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    download_ref: Option<String>,
+    url: Option<String>,
+    title: Option<String>,
+    stored: Option<String>,
+    pdf: bool,
+) -> Result<(), String> {
+    let cached = stored
+        .as_deref()
+        .and_then(|path| cached_material(&app, path));
+    let (bytes, mime, disposition, fallback) = match cached {
+        Some(file) => file,
+        None => fetch_material_bytes(&state, download_ref.as_deref(), url.as_deref(), None).await?,
+    };
+    let content_type = material_type(&bytes, mime.as_deref(), pdf)?;
+    let name = material_filename(
+        title.as_deref(),
+        disposition.as_deref(),
+        fallback.as_deref(),
+        content_type,
+    );
+    let mut dialog = app.dialog().file().set_title("Salvar como");
+    if content_type == Some("application/pdf") {
+        dialog = dialog.add_filter("PDF", &["pdf"]);
+    }
+    let Some(destination) = dialog.set_file_name(name).blocking_save_file() else {
+        return Ok(());
+    };
+    let mut options = OpenOptions::new();
+    options.read(false).write(true).create(true).truncate(true);
+    app.fs()
+        .open(destination, options)
+        .and_then(|mut file| file.write_all(&bytes))
+        .map_err(|error| format!("salvar material: {error}"))
 }
 
 #[tauri::command]
@@ -331,15 +471,17 @@ pub async fn download_material(
     discipline: Option<String>,
     title: Option<String>,
     abrir: Option<bool>,
+    pdf: Option<bool>,
 ) -> Result<String, String> {
     let (bytes, content_type, disposition, fallback_name) =
-        fetch_material_bytes(&state, download_ref.as_deref(), url.as_deref()).await?;
+        fetch_material_bytes(&state, download_ref.as_deref(), url.as_deref(), None).await?;
 
+    let content_type = material_type(&bytes, content_type.as_deref(), pdf.unwrap_or(false))?;
     let name = material_filename(
         title.as_deref(),
         disposition.as_deref(),
         fallback_name.as_deref(),
-        content_type.as_deref(),
+        content_type,
     );
 
     let downloads = app
@@ -347,10 +489,6 @@ pub async fn download_material(
         .download_dir()
         .map_err(|error| format!("pasta de downloads indisponível: {error}"))?;
     let base = downloads.join("Pauta");
-    let legacy = downloads.join("Discens");
-    if !base.exists() && legacy.is_dir() {
-        let _ = std::fs::rename(&legacy, &base);
-    }
     let dir = material_directory(base, discipline.as_deref());
     std::fs::create_dir_all(&dir).map_err(|error| format!("criar pasta de downloads: {error}"))?;
     let path = unique_path(&dir, &name);
@@ -369,7 +507,7 @@ pub async fn download_material(
     })?;
 
     #[cfg(target_os = "android")]
-    open_android_file(&path, content_type.as_deref()).map_err(|error| {
+    open_android_file(&path, content_type).map_err(|error| {
         format!(
             "material salvo em {} mas não foi possível abrir: {error}",
             path.display()
@@ -394,6 +532,36 @@ pub async fn open_material_link(app: AppHandle, url: String) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encontra_copia_local_antes_e_depois_da_migracao() {
+        let dir = std::env::temp_dir().join(format!("pauta-material-{}", std::process::id()));
+        let antigo = dir.join("Discens").join("A").join("aula.pdf");
+        let novo = dir.join("Pauta").join("A").join("aula.pdf");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir_all(antigo.parent().unwrap()).unwrap();
+        std::fs::write(&antigo, b"%PDF-").unwrap();
+        assert_eq!(local_material_path(&dir, &antigo), Some(antigo.clone()));
+        std::fs::rename(dir.join("Discens"), dir.join("Pauta")).unwrap();
+        assert_eq!(local_material_path(&dir, &antigo), Some(novo.clone()));
+        assert_eq!(local_material_path(&dir, &novo), Some(novo));
+        assert_eq!(local_material_path(&dir, &dir.join("ausente.pdf")), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn pdf_uses_original_format_even_with_dotted_title() {
+        let mime = material_type(b"%PDF-1.7", Some("application/octet-stream"), true).unwrap();
+        assert_eq!(
+            material_filename(Some("Aula 1.2"), None, None, mime),
+            "Aula 1.2.pdf"
+        );
+        assert!(material_type(b"<html>", Some("text/html"), true).is_err());
+        assert_eq!(
+            material_type(b"abc", Some("text/plain"), false).unwrap(),
+            Some("text/plain")
+        );
+    }
 
     #[test]
     fn prefers_card_title_and_adds_extension() {
@@ -454,6 +622,16 @@ mod tests {
         assert_eq!(
             material_directory(base.clone(), Some("A/B")),
             base.join("A_B")
+        );
+    }
+
+    #[test]
+    fn avoids_windows_reserved_names() {
+        assert_eq!(sanitize("CON.pdf".to_string()).as_deref(), Some("_CON.pdf"));
+        assert_eq!(sanitize("lpt1".to_string()).as_deref(), Some("_lpt1"));
+        assert_eq!(
+            sanitize("COM10.pdf".to_string()).as_deref(),
+            Some("COM10.pdf")
         );
     }
 }

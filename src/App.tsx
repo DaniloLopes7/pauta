@@ -114,7 +114,9 @@ function Shell() {
   const [data, setData] = useState<StudentData | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [screen, setScreen] = useState<Screen>("inicio");
+  const [screen, setScreen] = useState<Screen>(
+    () => loadPreferences().startScreen,
+  );
   const [theme, setTheme] = useState<ThemeId>(storedTheme);
   const [contrast, setContrast] = useState<boolean>(storedContrast);
   const [now, setNow] = useState(() => new Date());
@@ -128,15 +130,22 @@ function Shell() {
   const autoChecked = useRef(false);
   const renewedSession = useRef(false);
   const notificationsRequested = useRef(false);
-  const startApplied = useRef(false);
+  const startApplied = useRef(true);
   const firstSetup = useRef(!loadPreferences().setupDone);
+  const salvarAntesDeSair = useRef<(() => Promise<boolean>) | null>(null);
+  const navegacao = useRef(0);
+  const navegar = useCallback(async (destino: Screen) => {
+    const pedido = ++navegacao.current;
+    if (salvarAntesDeSair.current && !(await salvarAntesDeSair.current())) return;
+    if (pedido === navegacao.current) setScreen(destino);
+  }, []);
 
   const loggedIn = Boolean(status?.loggedIn);
   const offline = useOffline(data, loggedIn, prefs);
   const radar = useRadar(data, now);
   const compromissos = useCompromissos(
     now,
-    data ? ehPrimeiroSemestreCienciaDeDados(data) : false,
+    data ? ehPrimeiroSemestreCienciaDeDados(data) : null,
   );
   const attention = data ? absenceSummary(data.absences).attention : 0;
   const alertCount = useSeenCount(
@@ -332,6 +341,7 @@ function Shell() {
         const cached = await invoke<StudentData | null>("get_cached_data");
         if (!disposed && cached) {
           setData(cached);
+          if (cached.errors[0]?.startsWith("Atualização parcial.")) setNotice(errorsMessage(cached.errors));
         }
       } catch (error) {
         if (!disposed) {
@@ -547,6 +557,7 @@ function Shell() {
   }, []);
 
   const handleLogout = useCallback(async () => {
+    if (salvarAntesDeSair.current && !(await salvarAntesDeSair.current())) return;
     setBusy("logout");
     try {
       const next = await invoke<SessionStatus>("logout");
@@ -564,12 +575,14 @@ function Shell() {
 
   const handleClearData = useCallback(async () => {
     setWipeOpen(false);
+    if (salvarAntesDeSair.current && !(await salvarAntesDeSair.current())) return;
     setBusy("clear");
+    offline.clear();
+    compromissos.clear();
     try {
       const next = await invoke<SessionStatus>("clear_local_data");
       setStatus(next);
       setData(null);
-      offline.clear();
       setNotice("Dados locais apagados.");
       setLoginRequired(false);
       setScreen("inicio");
@@ -578,15 +591,15 @@ function Shell() {
     } finally {
       setBusy(null);
     }
-  }, [offline]);
+  }, [offline, compromissos]);
 
   const finishSetup = useCallback(() => {
     updatePrefs({ setupDone: true });
     const first = firstSetup.current;
     firstSetup.current = false;
     setSetupOpen(false);
-    setScreen(first ? prefs.startScreen : "configuracoes");
-  }, [prefs.startScreen, updatePrefs]);
+    void navegar(first ? prefs.startScreen : "configuracoes");
+  }, [prefs.startScreen, updatePrefs, navegar]);
 
   const updatedAt = parseDate(data?.fetchedAt);
   const updatedLabel = updatedAt
@@ -599,7 +612,7 @@ function Shell() {
       busy,
       updatedLabel,
       refresh: handleRefresh,
-      navigate: setScreen,
+      navigate: navegar,
       prefs,
       updatePrefs,
       offline,
@@ -614,6 +627,7 @@ function Shell() {
       now,
       busy,
       updatedLabel,
+      navegar,
       handleRefresh,
       prefs,
       updatePrefs,
@@ -694,7 +708,7 @@ function Shell() {
       <div className={`d-app${collapsed ? " d-rail-min" : ""}`}>
         <Sidebar
           screen={screen}
-          onNavigate={setScreen}
+          onNavigate={navegar}
           theme={theme}
           onThemeChange={changeTheme}
           profileName={shortName(data?.profile?.name) || "Estudante"}
@@ -754,7 +768,7 @@ function Shell() {
           ) : screen === "integracoes" ? (
             <Integrations data={data} now={now} />
           ) : screen === "anotacoes" && (status.loggedIn || DEV_UNLOCK) ? (
-            <Anotacoes />
+            <Anotacoes salvarAntesDeSair={salvarAntesDeSair} />
           ) : screen === "chat" && (status.loggedIn || DEV_UNLOCK) ? (
             <Chat firstName={firstName(data?.profile?.name)} data={data} />
           ) : data ? (
@@ -787,7 +801,7 @@ function Shell() {
           description="Você sai da conta e a Pauta esquece o que guardou aqui."
           details={[
             "Apaga: notas, faltas e agenda salvas, capturas, materiais baixados e a conexão com o Google.",
-            "Mantém: suas anotações e fotos da lousa.",
+            "Mantém: suas anotações.",
           ]}
           confirmLabel="Apagar dados"
           onConfirm={() => void handleClearData()}

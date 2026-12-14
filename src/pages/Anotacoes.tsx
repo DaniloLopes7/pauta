@@ -8,14 +8,12 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { Modal } from "../components/Modal";
 import {
   EditorMarkdown,
   type EditorMode,
 } from "../components/notas/EditorMarkdown";
-import { LousaImport } from "../components/notas/LousaImport";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Ic } from "../components/Ic";
 import { PageHeader } from "../components/PageHeader";
@@ -27,14 +25,11 @@ import {
   descendentesDe,
   formatarQuando,
   mensagemAmigavel,
-  rotuloLousa,
   trechoDeConteudo,
 } from "../lib/notas";
 import { ArvoreNotas } from "../components/notas/ArvoreNotas";
 import type {
   EstruturaNotas,
-  GoogleIaStatus,
-  Lousa,
   Nota,
   NotaResumo,
   Pasta,
@@ -82,7 +77,11 @@ function fileSlug(titulo: string): string {
   return slug || "anotacao";
 }
 
-export function Anotacoes() {
+type AnotacoesProps = {
+  salvarAntesDeSair: { current: (() => Promise<boolean>) | null };
+};
+
+export function Anotacoes({ salvarAntesDeSair }: AnotacoesProps) {
   const [lista, setLista] = useState<NotaResumo[]>([]);
   const [busca, setBusca] = useState("");
   const [carregandoLista, setCarregandoLista] = useState(true);
@@ -94,9 +93,6 @@ export function Anotacoes() {
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [conflito, setConflito] = useState(false);
-  const [lousas, setLousas] = useState<Lousa[]>([]);
-  const [foto, setFoto] = useState<Lousa | null>(null);
-  const [lousaPronta, setLousaPronta] = useState(false);
   const [pedido, setPedido] = useState<"nota" | "todas" | null>(null);
   const [pastas, setPastas] = useState<Pasta[]>([]);
   const [posicoes, setPosicoes] = useState<Posicao[]>([]);
@@ -121,9 +117,12 @@ export function Anotacoes() {
   const conteudoRef = useRef("");
   const baseRef = useRef<string>("");
   const dirtyRef = useRef(false);
-  const savingRef = useRef(false);
+  const savingRef = useRef<Promise<Nota> | null>(null);
   const timerRef = useRef<number | null>(null);
   const buscaRef = useRef("");
+  const pesquisaRef = useRef(0);
+  const aberturaRef = useRef(0);
+  const edicaoRef = useRef(0);
   const listaRef = useRef<NotaResumo[]>([]);
   const conflictRef = useRef(false);
   const tituloInputRef = useRef<HTMLTextAreaElement>(null);
@@ -152,57 +151,58 @@ export function Anotacoes() {
   }, [expandidas]);
 
   const atualizarLista = useCallback(async (termo: string) => {
+    const pedido = ++pesquisaRef.current;
+    const vigente = () => pedido === pesquisaRef.current && termo === buscaRef.current;
     try {
       const next = termo.trim()
         ? await invoke<NotaResumo[]>("buscar_notas", { termo })
         : await invoke<NotaResumo[]>("listar_notas");
+      if (!vigente()) return;
       setLista(next);
       await recarregarEstrutura();
     } catch (error) {
-      setErro(errorMessage(error));
+      if (vigente()) setErro(errorMessage(error));
     } finally {
-      setCarregandoLista(false);
+      if (vigente()) setCarregandoLista(false);
     }
   }, [recarregarEstrutura]);
 
-  const carregarLousas = useCallback(async (notaId: string | null) => {
-    if (!notaId) {
-      setLousas([]);
-      return;
+  const salvarAgora = useCallback(async (forcar = false): Promise<void> => {
+    while (savingRef.current) {
+      try {
+        await savingRef.current;
+      } catch {
+        return;
+      }
     }
-    try {
-      setLousas(await invoke<Lousa[]>("listar_lousas", { notaId }));
-    } catch {
-      setLousas([]);
-    }
-  }, []);
-
-  const salvarAgora = useCallback(async () => {
     const current = notaRef.current;
-    if (!current || !dirtyRef.current) {
+    if (!current || !dirtyRef.current || (conflictRef.current && !forcar)) {
       return;
     }
-    if (savingRef.current) {
-      return;
-    }
-    savingRef.current = true;
+    if (timerRef.current) window.clearTimeout(timerRef.current);
     setSalvo("saving");
     const snapshot = conteudoRef.current;
+    const tituloEnviado = tituloRef.current;
+    let sucesso = false;
     try {
-      const saved = await invoke<Nota>("salvar_nota", {
+      savingRef.current = invoke<Nota>("salvar_nota", {
         id: current.id,
-        titulo: tituloRef.current,
+        titulo: tituloEnviado,
         conteudo: snapshot,
-        esperadoAtualizadaEm: baseRef.current || null,
+        esperadoAtualizadaEm: forcar ? null : baseRef.current || null,
       });
+      const saved = await savingRef.current;
+      if (notaRef.current?.id !== saved.id) return;
+      sucesso = true;
+      setErro(null);
       baseRef.current = saved.atualizadaEm;
-      const localTitulo = tituloRef.current.trim();
       const stillDirty =
         conteudoRef.current !== snapshot ||
-        (localTitulo !== "" && localTitulo !== saved.titulo);
+        tituloRef.current !== tituloEnviado;
       if (!stillDirty) {
         dirtyRef.current = false;
         setSalvo("saved");
+        tituloRef.current = saved.titulo;
         setTitulo(saved.titulo);
       } else {
         setSalvo("idle");
@@ -222,12 +222,12 @@ export function Anotacoes() {
                 atualizadaEm: saved.atualizadaEm,
                 disciplinaCodigo: saved.disciplinaCodigo,
                 disciplinaNome: saved.disciplinaNome,
-                lousaId: saved.lousaId,
               }
             : item,
         ),
       );
     } catch (error) {
+      if (notaRef.current?.id !== current.id) return;
       const message = errorMessage(error);
       if (message.startsWith("NOTA_CONFLITO")) {
         conflictRef.current = true;
@@ -236,8 +236,8 @@ export function Anotacoes() {
       setErro(message);
       setSalvo("idle");
     } finally {
-      savingRef.current = false;
-      if (dirtyRef.current && !conflictRef.current) {
+      savingRef.current = null;
+      if (sucesso && dirtyRef.current && !conflictRef.current) {
         if (timerRef.current) {
           window.clearTimeout(timerRef.current);
         }
@@ -316,6 +316,7 @@ export function Anotacoes() {
     const value = bruto.replace(/\s*[\r\n]+\s*/g, " ");
     setTitulo(value);
     tituloRef.current = value;
+    edicaoRef.current++;
     dirtyRef.current = true;
     setSalvo("idle");
     conflictRef.current = false;
@@ -326,6 +327,7 @@ export function Anotacoes() {
   const marcarConteudo = (value: string) => {
     setConteudo(value);
     conteudoRef.current = value;
+    edicaoRef.current++;
     dirtyRef.current = true;
     setSalvo("idle");
     conflictRef.current = false;
@@ -334,8 +336,10 @@ export function Anotacoes() {
   };
 
   const abrirNota = useCallback(
-    async (id: string) => {
-      if (dirtyRef.current) {
+    async (id: string, descartarEdicao = false) => {
+      const pedido = ++aberturaRef.current;
+      const edicao = edicaoRef.current;
+      if (dirtyRef.current && !descartarEdicao) {
         await salvarAgora();
         if (dirtyRef.current) {
           return;
@@ -343,10 +347,12 @@ export function Anotacoes() {
       }
       setErro(null);
       setAviso(null);
-      conflictRef.current = false;
-      setConflito(false);
+      if (pedido !== aberturaRef.current || edicao !== edicaoRef.current) return;
       try {
         const loaded = await invoke<Nota>("ler_nota", { id });
+        if (pedido !== aberturaRef.current || edicao !== edicaoRef.current) return;
+        conflictRef.current = false;
+        setConflito(false);
         setNota(loaded);
         notaRef.current = loaded;
         setTitulo(loaded.titulo);
@@ -356,12 +362,11 @@ export function Anotacoes() {
         baseRef.current = loaded.atualizadaEm;
         dirtyRef.current = false;
         setSalvo("idle");
-        void carregarLousas(loaded.id);
       } catch (error) {
-        setErro(errorMessage(error));
+        if (pedido === aberturaRef.current) setErro(errorMessage(error));
       }
     },
-    [carregarLousas, salvarAgora],
+    [salvarAgora],
   );
 
   const novaNota = useCallback(async (pastaId: string | null) => {
@@ -441,6 +446,7 @@ export function Anotacoes() {
       if (notaRef.current?.id === id) {
         marcarTitulo(titulo);
         await salvarAgora();
+        if (dirtyRef.current) return false;
       } else {
         await invoke<Nota>("renomear_nota", { id, titulo });
       }
@@ -514,14 +520,18 @@ export function Anotacoes() {
     });
   };
 
-  const limparEditor = () => {
+  const limparEditor = useCallback(() => {
+    aberturaRef.current++;
+    edicaoRef.current++;
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    conflictRef.current = false;
+    setConflito(false);
     setNota(null);
     notaRef.current = null;
     setTitulo("");
     setConteudo("");
     dirtyRef.current = false;
-    setLousas([]);
-  };
+  }, []);
 
   const confirmarApagarNota = async () => {
     const alvo = apagarNotaAlvo;
@@ -549,17 +559,14 @@ export function Anotacoes() {
       return;
     }
     try {
+      const alvos = descendentesDe(pastas, alvo.id);
       await invoke("apagar_pasta", { id: alvo.id, apagarConteudo });
-      if (pastaAtual === alvo.id) {
+      if (pastaAtual === alvo.id || (apagarConteudo && pastaAtual && alvos.has(pastaAtual))) {
         setPastaAtual(null);
       }
       const aberta = notaRef.current;
-      if (aberta && apagarConteudo) {
-        try {
-          await invoke<Nota>("ler_nota", { id: aberta.id });
-        } catch {
-          limparEditor();
-        }
+      if (aberta && apagarConteudo && posicoes.some((p) => p.notaId === aberta.id && alvos.has(p.pastaId))) {
+        limparEditor();
       }
       await atualizarLista(buscaRef.current);
     } catch (error) {
@@ -574,37 +581,34 @@ export function Anotacoes() {
     }
     try {
       await invoke("apagar_nota", { id: current.id });
-      setNota(null);
-      notaRef.current = null;
-      setTitulo("");
-      setConteudo("");
-      dirtyRef.current = false;
-      setLousas([]);
+      pesquisaRef.current++;
       const rest = listaRef.current.filter((item) => item.id !== current.id);
       setLista(rest);
+      if (notaRef.current?.id !== current.id) return;
+      limparEditor();
       if (rest.length > 0) {
         await abrirNota(rest[0].id);
       }
     } catch (error) {
       setErro(errorMessage(error));
     }
-  }, [abrirNota]);
+  }, [abrirNota, limparEditor]);
 
   const apagarTodas = useCallback(async () => {
     try {
       await invoke("apagar_todas_notas");
-      setNota(null);
-      notaRef.current = null;
-      setTitulo("");
-      setConteudo("");
-      dirtyRef.current = false;
-      setLousas([]);
+      pesquisaRef.current++;
+      limparEditor();
       setLista([]);
+      setPastas([]);
+      setPosicoes([]);
+      setPastaAtual(null);
+      setExpandidas([]);
       setAviso("Todas as anotações foram apagadas.");
     } catch (error) {
       setErro(errorMessage(error));
     }
-  }, []);
+  }, [limparEditor]);
 
   const importar = useCallback(async () => {
     try {
@@ -633,6 +637,7 @@ export function Anotacoes() {
     }
     if (dirtyRef.current) {
       await salvarAgora();
+      if (dirtyRef.current) return;
     }
     try {
       const destino = await save({
@@ -661,45 +666,10 @@ export function Anotacoes() {
     }
   }, []);
 
-  const verFoto = useCallback(async (id: string) => {
-    try {
-      setFoto(await invoke<Lousa>("obter_lousa", { id }));
-    } catch (error) {
-      setErro(errorMessage(error));
-    }
-  }, []);
-
-  const reprocessar = useCallback(
-    async (id: string) => {
-      try {
-        await invoke("reprocessar_lousa", { id });
-        setFoto(null);
-        setAviso("Foto colocada de novo na fila.");
-      } catch (error) {
-        setErro(errorMessage(error));
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    void atualizarLista("");
-  }, [atualizarLista]);
-
-  useEffect(() => {
-    invoke<GoogleIaStatus>("get_google_ia_status")
-      .then((status) => {
-        setLousaPronta(
-          status.lousaDisponivel && status.conectado && status.recursoLousa,
-        );
-      })
-      .catch(() => setLousaPronta(false));
-  }, []);
-
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void atualizarLista(busca);
-    }, 250);
+    }, busca ? 250 : 0);
     return () => window.clearTimeout(timer);
   }, [atualizarLista, busca]);
 
@@ -711,71 +681,32 @@ export function Anotacoes() {
     }
   }, [modo]);
 
-  useEffect(() => {
-    let disposed = false;
-    const unlisteners: Array<() => void> = [];
-    const register = async () => {
-      const un = await listen<{ id?: string }>(
-        "pauta://notas-atualizadas",
-        () => {
-          void atualizarLista(buscaRef.current);
-          const current = notaRef.current;
-          if (current) {
-            if (dirtyRef.current) {
-              setAviso(
-                "Uma lousa foi transcrita para esta anotação. Salve ou recarregue para ver o conteúdo novo.",
-              );
-            } else {
-              void abrirNota(current.id);
-            }
-          }
-        },
-      );
-      if (disposed) {
-        un();
-      } else {
-        unlisteners.push(un);
-      }
-      const unLousa = await listen<{ id?: string; notaId?: string | null }>(
-        "pauta://lousa-atualizada",
-        () => {
-          const current = notaRef.current;
-          if (current) {
-            void carregarLousas(current.id);
-          }
-        },
-      );
-      if (disposed) {
-        unLousa();
-      } else {
-        unlisteners.push(unLousa);
-      }
+  useLayoutEffect(() => {
+    salvarAntesDeSair.current = async () => {
+      await salvarAgora();
+      return !dirtyRef.current;
     };
-    void register();
+    const salvarAoOcultar = () => {
+      if (document.hidden) void salvarAgora();
+    };
+    const antesDeFechar = (event: BeforeUnloadEvent) => {
+      if (!dirtyRef.current) return;
+      event.preventDefault();
+      event.returnValue = true;
+      void salvarAgora();
+    };
+    document.addEventListener("visibilitychange", salvarAoOcultar);
+    window.addEventListener("beforeunload", antesDeFechar);
     return () => {
-      disposed = true;
-      unlisteners.forEach((un) => un());
+      salvarAntesDeSair.current = null;
+      document.removeEventListener("visibilitychange", salvarAoOcultar);
+      window.removeEventListener("beforeunload", antesDeFechar);
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+      aberturaRef.current++;
+      if (dirtyRef.current && !conflictRef.current) void salvarAgora();
     };
-  }, [abrirNota, atualizarLista, carregarLousas]);
+  }, [salvarAgora, salvarAntesDeSair]);
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) {
-        window.clearTimeout(timerRef.current);
-      }
-      const current = notaRef.current;
-      if (dirtyRef.current && current) {
-        void invoke("salvar_nota", {
-          id: current.id,
-          titulo: tituloRef.current,
-          conteudo: conteudoRef.current,
-          esperadoAtualizadaEm: baseRef.current || null,
-        }).catch(() => undefined);
-      }
-    };
-  }, []);
-
-  const lousaAtual = lousas[0] ?? null;
   const listaVazia = useMemo(
     () => !carregandoLista && lista.length === 0,
     [carregandoLista, lista],
@@ -789,14 +720,6 @@ export function Anotacoes() {
   }, [notaId]);
 
   const palavras = conteudo.trim() ? conteudo.trim().split(/\s+/).length : 0;
-  const statusLousa = (status: Lousa["status"]) =>
-    status === "pronta"
-      ? "d-ok"
-      : status === "erro"
-        ? "d-risk"
-        : status === "processando"
-          ? "d-acc"
-          : "";
 
   const confirmar = async () => {
     const tipo = pedido;
@@ -910,7 +833,6 @@ export function Anotacoes() {
                       </span>
                       <span className="d-nr-x">{item.trecho || "Sem texto"}</span>
                       <span className="d-nr-m">
-                        {item.lousaId ? <Ic name="camera" size={12} /> : null}
                         <span className="d-d">{caminhoDaNota(item.id)}</span>
                         <span>·</span>
                         <span>{formatarQuando(item.atualizadaEm)}</span>
@@ -1050,17 +972,6 @@ export function Anotacoes() {
                           { id: "preview", label: "Prévia" },
                         ]}
                       />
-                      {lousaPronta ? (
-                        <span className="d-only-desk">
-                          <LousaImport
-                            notaAtual={nota}
-                            onConcluido={(mensagem) => {
-                              setAviso(mensagem);
-                              void carregarLousas(nota.id);
-                            }}
-                          />
-                        </span>
-                      ) : null}
                       <span className="d-anchor">
                         <button
                           type="button"
@@ -1103,22 +1014,6 @@ export function Anotacoes() {
                     </div>
                   </div>
                   <div className="d-nbadges">
-                    {lousaAtual ? (
-                      <button
-                        type="button"
-                        className={`d-pill d-lchip ${statusLousa(lousaAtual.status)}`}
-                        onClick={() => void verFoto(lousaAtual.id)}
-                      >
-                        {lousaAtual.status === "processando" ? (
-                          <span className="d-spin">
-                            <Ic name="refresh" size={13} />
-                          </span>
-                        ) : (
-                          <Ic name="camera" size={13} />
-                        )}
-                        {rotuloLousa(lousaAtual.status)}
-                      </button>
-                    ) : null}
                     {salvo === "saving" ? (
                       <span className="d-saved" role="status">
                         <i className="d-dotp" />
@@ -1143,7 +1038,7 @@ export function Anotacoes() {
                     <button
                       type="button"
                       className="d-btn d-sm2"
-                      onClick={() => void abrirNota(nota.id)}
+                      onClick={() => void abrirNota(nota.id, true)}
                     >
                       Recarregar
                     </button>
@@ -1151,25 +1046,8 @@ export function Anotacoes() {
                       type="button"
                       className="d-btn d-sm2"
                       onClick={async () => {
-                        const current = notaRef.current;
-                        if (!current) {
-                          return;
-                        }
-                        try {
-                          const saved = await invoke<Nota>("salvar_nota", {
-                            id: current.id,
-                            titulo: tituloRef.current,
-                            conteudo: conteudoRef.current,
-                            esperadoAtualizadaEm: null,
-                          });
-                          baseRef.current = saved.atualizadaEm;
-                          dirtyRef.current = false;
-                          conflictRef.current = false;
-                          setConflito(false);
-                          setAviso("Sua versão foi salva.");
-                        } catch (error) {
-                          setErro(errorMessage(error));
-                        }
+                        await salvarAgora(true);
+                        if (!dirtyRef.current) setAviso("Sua versão foi salva.");
                       }}
                     >
                       Manter minha versão
@@ -1200,7 +1078,7 @@ export function Anotacoes() {
                 <div>
                   <b>Nenhuma anotação aberta</b>
                   <div>
-                    Escolha uma na lista, crie uma nova ou comece por uma foto da lousa.
+                    Escolha uma na lista ou crie uma nova.
                   </div>
                 </div>
                 <div className="d-acts">
@@ -1228,8 +1106,8 @@ export function Anotacoes() {
         }
         description={
           pedido === "todas"
-            ? "As fotos da lousa também serão apagadas. Considere exportar antes."
-            : "As fotos da lousa ligadas a ela também serão apagadas. Não dá para desfazer."
+            ? "Considere exportar suas anotações antes. Não dá para desfazer."
+            : "Não dá para desfazer."
         }
         confirmLabel={pedido === "todas" ? "Apagar tudo" : "Apagar anotação"}
         onConfirm={() => void confirmar()}
@@ -1311,45 +1189,6 @@ export function Anotacoes() {
               ) : null}
               <button type="button" className="d-btn" onClick={() => setApagarPastaAlvo(null)}>
                 Cancelar
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </Modal>
-
-      <Modal
-        open={Boolean(foto)}
-        title="Foto da lousa"
-        subtitle={foto ? rotuloLousa(foto.status) : undefined}
-        onClose={() => setFoto(null)}
-      >
-        {foto ? (
-          <div className="lousa-foto">
-            {foto.previa ? (
-              <img src={foto.previa} alt="Foto da lousa" />
-            ) : (
-              <div className="mut sm">Sem prévia desta foto.</div>
-            )}
-            <div className="mut sm">
-              Capturada em {formatarQuando(foto.capturadaEm)}
-              {foto.erro ? ` · ${foto.erro}` : ""}
-            </div>
-            <div className="integration-actions">
-              {foto.status === "erro" || foto.status === "pronta" ? (
-                <button
-                  type="button"
-                  className="integration-primary"
-                  onClick={() => void reprocessar(foto.id)}
-                >
-                  {foto.status === "pronta" ? "Transcrever de novo" : "Tentar de novo"}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="integration-link"
-                onClick={() => setFoto(null)}
-              >
-                Fechar
               </button>
             </div>
           </div>

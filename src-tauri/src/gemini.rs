@@ -42,21 +42,7 @@ impl GeminiError {
             GeminiError::ChaveInvalida => {
                 "A chave não foi aceita. Confira se copiou inteira ou crie outra.".to_string()
             }
-            GeminiError::Limite => {
-                "Limite do período atingido. Suas fotos continuam na fila.".to_string()
-            }
-            GeminiError::SemRede => {
-                "Sem conexão. Vou processar quando a internet voltar.".to_string()
-            }
-            GeminiError::Sobrecarregado => {
-                "O Google está sobrecarregado agora. Vou tentar de novo em instantes.".to_string()
-            }
             GeminiError::Outro(detail) => detail.clone(),
-        }
-    }
-
-    pub fn message_chat(&self) -> String {
-        match self {
             GeminiError::Limite => {
                 "O limite de uso da sua chave foi atingido. Tente de novo em alguns minutos."
                     .to_string()
@@ -66,7 +52,6 @@ impl GeminiError {
                 "O modelo do Google está com muita procura agora e não respondeu, mesmo depois de algumas tentativas. Isso costuma passar em poucos minutos: tente de novo daqui a pouco."
                     .to_string()
             }
-            other => other.message(),
         }
     }
 
@@ -297,128 +282,6 @@ struct Part {
     text: Option<String>,
     #[serde(default)]
     thought: bool,
-}
-
-fn extract_text(body: &str, assunto: &str) -> Result<String, GeminiError> {
-    if body.len() > MAX_RESPONSE_BYTES {
-        return Err(GeminiError::Outro(
-            "A resposta da IA veio grande demais.".to_string(),
-        ));
-    }
-    let parsed: GenerateResponse = serde_json::from_str(body)
-        .map_err(|error| GeminiError::Outro(format!("Resposta inválida da IA: {error}")))?;
-    if let Some(reason) = parsed
-        .prompt_feedback
-        .and_then(|feedback| feedback.block_reason)
-        .filter(|value| !value.is_empty())
-    {
-        return Err(GeminiError::Outro(format!(
-            "A IA não pôde analisar {assunto} ({reason})."
-        )));
-    }
-    let mut text = String::new();
-    for candidate in parsed.candidates {
-        if candidate.finish_reason.as_deref() == Some("SAFETY") {
-            return Err(GeminiError::Outro(format!(
-                "A IA recusou o conteúdo de {assunto}."
-            )));
-        }
-        if let Some(content) = candidate.content {
-            for part in content.parts {
-                if part.thought {
-                    continue;
-                }
-                if let Some(value) = part.text {
-                    text.push_str(&value);
-                }
-            }
-        }
-        if !text.trim().is_empty() {
-            break;
-        }
-    }
-    let text = text.trim().to_string();
-    if text.is_empty() {
-        return Err(GeminiError::Outro(format!(
-            "A IA não retornou texto para {assunto}."
-        )));
-    }
-    Ok(text)
-}
-
-async fn post_generate(
-    api_key: &str,
-    model: &str,
-    payload: &Value,
-    timeout: Duration,
-    assunto: &str,
-) -> Result<String, GeminiError> {
-    let client = client()?;
-    let model = model.trim().trim_start_matches("models/");
-    if model.is_empty() {
-        return Err(GeminiError::Outro(
-            "Escolha um modelo do Google em Integrações.".to_string(),
-        ));
-    }
-    let url = format!("{API_BASE}/models/{model}:generateContent");
-    let mut last_error = GeminiError::Outro("Falha ao falar com o Google.".to_string());
-    for attempt in 0..TENTATIVAS {
-        let ultima = attempt + 1 == TENTATIVAS;
-        let response = client
-            .post(&url)
-            .timeout(timeout)
-            .header("x-goog-api-key", api_key)
-            .json(payload)
-            .send()
-            .await;
-        let error = match response {
-            Ok(response) => {
-                let status = response.status();
-                let body = response.text().await.map_err(map_request_error)?;
-                if status.is_success() {
-                    return extract_text(&body, assunto);
-                }
-                map_status(status, &body)
-            }
-            Err(error) => map_request_error(error),
-        };
-        if !error.retryable() || ultima {
-            return Err(error);
-        }
-        tokio::time::sleep(espera_antes_de_tentar(attempt, &error)).await;
-        last_error = error;
-    }
-    Err(last_error)
-}
-
-pub async fn generate_json(
-    api_key: &str,
-    model: &str,
-    prompt: &str,
-    image: &[u8],
-    mime: &str,
-) -> Result<String, GeminiError> {
-    let payload = json!({
-        "contents": [{
-            "role": "user",
-            "parts": [
-                { "text": prompt },
-                { "inline_data": { "mime_type": mime, "data": STANDARD.encode(image) } }
-            ]
-        }],
-        "generationConfig": {
-            "responseMimeType": "application/json",
-            "temperature": 0.15
-        }
-    });
-    post_generate(
-        api_key,
-        model,
-        &payload,
-        Duration::from_secs(90),
-        "esta imagem",
-    )
-    .await
 }
 
 pub fn text_part(text: &str) -> Value {
@@ -663,23 +526,6 @@ pub async fn stream_text<F: FnMut(&str), R: FnMut(u32, u32)>(
     Err(ultimo)
 }
 
-pub fn parse_json_value(text: &str) -> Result<Value, String> {
-    let trimmed = text.trim();
-    let trimmed = trimmed
-        .strip_prefix("```json")
-        .or_else(|| trimmed.strip_prefix("```"))
-        .unwrap_or(trimmed)
-        .trim();
-    let trimmed = trimmed.strip_suffix("```").unwrap_or(trimmed).trim();
-    let start = trimmed.find('{');
-    let end = trimmed.rfind('}');
-    let slice = match (start, end) {
-        (Some(start), Some(end)) if end > start => &trimmed[start..=end],
-        _ => trimmed,
-    };
-    serde_json::from_str(slice).map_err(|error| format!("JSON inválido: {error}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
@@ -701,7 +547,7 @@ mod tests {
         assert!(matches!(erro, GeminiError::Sobrecarregado));
         assert!(erro.retryable());
         assert_eq!(erro.code(), "IA_SOBRECARREGADA");
-        assert!(!erro.message_chat().contains("HTTP"));
+        assert!(!erro.message().contains("HTTP"));
         assert!(matches!(
             erro_no_evento(corpo),
             Some(GeminiError::Sobrecarregado)

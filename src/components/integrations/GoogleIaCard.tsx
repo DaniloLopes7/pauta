@@ -93,7 +93,7 @@ export function GoogleIaCard() {
 
   const desconectar = async () => {
     const confirmed = window.confirm(
-      "Desconectar a chave do Google?\n\nAs anotações e fotos da lousa continuam salvas neste aparelho.",
+      "Desconectar a chave do Google?\n\nAs anotações continuam salvas neste aparelho.",
     );
     if (!confirmed) {
       return;
@@ -116,7 +116,7 @@ export function GoogleIaCard() {
     }
   };
 
-  const alternarRecurso = async (recurso: "foto_lousa" | "chat") => {
+  const alternarChat = async () => {
     if (!status) {
       return;
     }
@@ -124,8 +124,8 @@ export function GoogleIaCard() {
     setErro(null);
     try {
       const next = await invoke<GoogleIaStatus>("definir_recurso_google_ia", {
-        recurso,
-        ativo: recurso === "chat" ? !status.recursoChat : !status.recursoLousa,
+        recurso: "chat",
+        ativo: !status.recursoChat,
       });
       setStatus(next);
     } catch (error) {
@@ -147,7 +147,7 @@ export function GoogleIaCard() {
         <div>
           <div className="integration-title">Google (IA)</div>
           <div className="integration-sub">
-            Conecte sua chave para usar a foto da lousa e o chat com a IA.
+            Conecte sua chave para usar o chat com a IA.
           </div>
         </div>
         {status ? (
@@ -179,31 +179,6 @@ export function GoogleIaCard() {
 
               <div className="integration-feature">
                 <div>
-                  <div className="integration-feature-title">Foto da lousa</div>
-                  <div className="mut sm">
-                    Transcreve a lousa em Markdown e cria ou complementa uma
-                    anotação.
-                  </div>
-                </div>
-                {status.lousaDisponivel ? (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={status.recursoLousa}
-                    aria-label="Ativar foto da lousa"
-                    className={`switch${status.recursoLousa ? " on" : ""}`}
-                    disabled={busy !== null}
-                    onClick={() => void alternarRecurso("foto_lousa")}
-                  >
-                    <span className="switch-thumb" />
-                  </button>
-                ) : (
-                  <span className="mut sm">Só no computador</span>
-                )}
-              </div>
-
-              <div className="integration-feature">
-                <div>
                   <div className="integration-feature-title">Chat com a IA</div>
                   <div className="mut sm">
                     Tire dúvidas sobre notas, faltas, horário, aulas e
@@ -219,14 +194,14 @@ export function GoogleIaCard() {
                   aria-label="Ativar chat com a IA"
                   className={`switch${status.recursoChat ? " on" : ""}`}
                   disabled={busy !== null}
-                  onClick={() => void alternarRecurso("chat")}
+                  onClick={() => void alternarChat()}
                 >
                   <span className="switch-thumb" />
                 </button>
               </div>
 
               <div className="integration-account">
-                <span>Modelo: Gemini 3.1 Flash-Lite (fixo para todos os recursos)</span>
+                <span>Modelo: Gemini 3.1 Flash-Lite</span>
               </div>
 
               <div className="integration-actions">
@@ -329,8 +304,9 @@ export function GoogleIaCard() {
                   onChange={(event) => setAceite(event.target.checked)}
                 />
                 <span>
-                  As imagens, as perguntas do chat e os arquivos que eu permitir
-                  irão ao Google. No plano gratuito, o Google pode usar esse
+                  Ao usar o chat, envio ao Google minhas perguntas, o contexto
+                  acadêmico e os anexos que eu autorizar. No plano gratuito,
+                  o Google pode usar esse
                   conteúdo para melhorar seus produtos.
                 </span>
               </label>

@@ -78,18 +78,3 @@ export function trechoDeConteudo(conteudo: string, limit = 150): string {
   }
   return `${text.slice(0, limit).trimEnd()}…`;
 }
-
-export function rotuloLousa(status: string): string {
-  switch (status) {
-    case "na_fila":
-      return "Lousa na fila";
-    case "processando":
-      return "Transcrevendo lousa";
-    case "pronta":
-      return "Lousa transcrita";
-    case "erro":
-      return "Falha na lousa";
-    default:
-      return status;
-  }
-}

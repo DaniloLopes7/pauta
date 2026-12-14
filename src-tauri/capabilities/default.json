@@ -17,6 +17,12 @@
       "identifier": "opener:allow-open-path",
       "allow": [
         {
+          "path": "$DOWNLOAD/Pauta/**"
+        },
+        {
+          "path": "$DOWNLOAD/Pauta"
+        },
+        {
           "path": "$DOWNLOAD/Discens/**"
         },
         {

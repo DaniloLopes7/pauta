@@ -1,12 +1,11 @@
 import type {
   GoogleIaStatus,
-  Lousa,
   Nota,
   NotaResumo,
   SessionStatus,
   StudentData,
 } from "../types";
-import { demoLousas, demoMaterials, demoNotas, lousaPrevia } from "./demoContent";
+import { demoMaterials, demoNotas } from "./demoContent";
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");
@@ -1243,8 +1242,6 @@ export const mockNotas: Nota[] = [
       "# React\n\n- Componentes funcionais\n- Hooks: useState e useEffect\n- Props e composição\n\n> Revisar antes da P2.",
     disciplinaCodigo: "PW",
     disciplinaNome: "Programação Web",
-    aulaChave: "PW-2026-10-28",
-    lousaId: null,
     criadaEm: at(addDays(new Date(), -3), 19, 10),
     atualizadaEm: at(addDays(new Date(), -1), 20, 45),
   },
@@ -1255,8 +1252,6 @@ export const mockNotas: Nota[] = [
       "# Banco de Dados\n\n1. **1FN** — atributos atômicos\n2. **2FN** — sem dependência parcial\n3. **3FN** — sem dependência transitiva\n\nExemplo com a tabela de pedidos.",
     disciplinaCodigo: "BD",
     disciplinaNome: "Banco de Dados",
-    aulaChave: null,
-    lousaId: null,
     criadaEm: at(addDays(new Date(), -2), 21, 0),
     atualizadaEm: at(addDays(new Date(), -2), 21, 30),
   },
@@ -1267,8 +1262,6 @@ export const mockNotas: Nota[] = [
       "# Engenharia de Software\n\n- Dado que...\n- Quando...\n- Então...\n\nRascunho da história de usuário do projeto final.",
     disciplinaCodigo: "ES",
     disciplinaNome: "Engenharia de Software",
-    aulaChave: null,
-    lousaId: "lousa-1",
     criadaEm: at(addDays(new Date(), -1), 18, 20),
     atualizadaEm: at(addDays(new Date(), -1), 18, 20),
   },
@@ -1282,36 +1275,15 @@ export function mockNotaResumos(): NotaResumo[] {
     trecho: nota.conteudo.replace(/[#>*`_~]/g, "").replace(/\s+/g, " ").trim(),
     disciplinaCodigo: nota.disciplinaCodigo,
     disciplinaNome: nota.disciplinaNome,
-    lousaId: nota.lousaId,
     criadaEm: nota.criadaEm,
     atualizadaEm: nota.atualizadaEm,
   }));
 }
 
-export const mockLousas: Lousa[] = [
-  {
-    id: "lousa-1",
-    notaId: "nota-3",
-    status: "pronta",
-    capturadaEm: at(addDays(new Date(), -1), 18, 5),
-    disciplinaCodigo: "ES",
-    disciplinaNome: "Engenharia de Software",
-    aulaChave: null,
-    erro: null,
-    tentativas: 1,
-    criadaEm: at(addDays(new Date(), -1), 18, 6),
-    atualizadaEm: at(addDays(new Date(), -1), 18, 20),
-    markdown: "## Critérios de aceite\n\n- Dado que...\n- Quando...\n- Então...",
-    previa: lousaPrevia(demoLousas(new Date()).ES.linhas),
-  },
-];
-
 export const mockGoogleIaStatus: GoogleIaStatus = {
-  lousaDisponivel: true,
   conectado: true,
   chaveConfigurada: true,
   chaveMascarada: "AIza…7Q2f",
-  recursoLousa: true,
   recursoChat: true,
   ultimoErro: null,
   validadoEm: at(addDays(new Date(), -1), 10, 0),

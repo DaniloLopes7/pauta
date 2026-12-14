@@ -18,11 +18,6 @@ import {
   type Compromisso,
 } from "../lib/compromissos";
 import {
-  chaveDaEntrega,
-  entregasDoSemestre,
-  useEntregasFeitas,
-} from "../lib/entregas";
-import {
   addDays,
   clockFromDate,
   formatClock,
@@ -58,23 +53,8 @@ export function Agenda({ data }: AgendaProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected =
     week.find((day) => day.key === selectedKey) ?? today ?? week[0] ?? null;
-  const [expanded, setExpanded] = useState(false);
-  const { feitas, alternar } = useEntregasFeitas();
 
   const deadlines = useMemo(() => upcomingDeadlines(data, now), [data, now]);
-  const entregas = useMemo(() => {
-    const list = entregasDoSemestre(data, now).map((item) => ({
-      item,
-      key: chaveDaEntrega(item),
-    }));
-    return [
-      ...list.filter((entry) => !feitas.has(entry.key)),
-      ...list.filter((entry) => feitas.has(entry.key)),
-    ];
-  }, [data, now, feitas]);
-  const feitasCount = entregas.filter((entry) => feitas.has(entry.key)).length;
-  const visible = expanded ? entregas : entregas.slice(0, 8);
-
   const eventosPorDia = useMemo(
     () => compromissosPorDia(compromissos.items),
     [compromissos.items],
@@ -138,7 +118,7 @@ export function Agenda({ data }: AgendaProps) {
       <PageHeader
         eyebrow={weekLabel(monday, week[week.length - 1]?.date)}
         title="Agenda"
-        sub="Aulas e compromissos do dia escolhido, os próximos agendamentos e as entregas do semestre."
+        sub="Aulas e compromissos do dia escolhido, e os próximos agendamentos."
       />
       <section className="d-cols d-even">
         <div className="d-col">
@@ -402,54 +382,6 @@ export function Agenda({ data }: AgendaProps) {
                 <div className="d-notice" role="alert" style={{ marginTop: 12 }}>
                   <span className="d-grow">{compromissos.error}</span>
                 </div>
-              ) : null}
-            </div>
-          </div>
-          <div className="d-cw" style={{ order: 2 }}>
-            <div className="d-card">
-              <div className="d-card-h">
-                <h2>Entregas previstas para o semestre</h2>
-                <span className="d-mut d-sm">
-                  {feitasCount} de {entregas.length} feitas
-                </span>
-              </div>
-              {entregas.length === 0 ? (
-                <p className="d-mut">Nenhuma entrega prevista para o semestre.</p>
-              ) : (
-                <div className="d-rows">
-                  {visible.map(({ item, key }) => {
-                    const feita = feitas.has(key);
-                    return (
-                      <label
-                        className={`d-row d-todo${feita ? " d-done" : ""}`}
-                        key={key}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={feita}
-                          onChange={() => alternar(key)}
-                        />
-                        <div className="d-grow">
-                          <div className="d-ttl">{item.title}</div>
-                          <div className="d-mut d-sm">
-                            {shortDisciplineName(item.subject)}
-                          </div>
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
-              {entregas.length > 8 ? (
-                <button
-                  type="button"
-                  className="d-link"
-                  aria-expanded={expanded}
-                  style={{ marginTop: 8 }}
-                  onClick={() => setExpanded((value) => !value)}
-                >
-                  {expanded ? "Mostrar menos" : `Ver todas as ${entregas.length} entregas`}
-                </button>
               ) : null}
             </div>
           </div>

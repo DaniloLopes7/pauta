@@ -176,7 +176,7 @@ fn erro_ia(app: &AppHandle, erro: GeminiError) -> String {
     if matches!(erro, GeminiError::ChaveInvalida) {
         google_ia::mark_auth_error(app, &erro);
     }
-    format!("{}: {}", erro.code(), erro.message_chat())
+    format!("{}: {}", erro.code(), erro.message())
 }
 
 const PALAVRAS_PERIODO_COMPLETO: [&str; 9] = [
@@ -766,26 +766,14 @@ async fn carregar_materiais(
     let limite_de_texto = MAX_TEXTO_MATERIAL / materiais.len().max(1);
 
     for (indice, material) in materiais.iter().enumerate() {
-        let (bytes, content_type, _disposicao, nome) = {
-            let _trava = if material.download_ref.is_some() {
-                Some(crate::session::lock_siga_io().await)
-            } else {
-                None
-            };
-            download::fetch_material_bytes(
-                state,
-                material.download_ref.as_deref(),
-                material.url.as_deref(),
-            )
-            .await?
-        };
+        let (bytes, content_type, _disposicao, nome) = download::fetch_material_bytes(
+            state,
+            material.download_ref.as_deref(),
+            material.url.as_deref(),
+            Some(MAX_BYTES_MATERIAL - total_bytes),
+        )
+        .await?;
         total_bytes += bytes.len();
-        if total_bytes > MAX_BYTES_MATERIAL {
-            return Err(
-                "CHAT_MATERIAL_GRANDE: Os arquivos juntos são grandes demais para enviar à IA (limite de 14 MB no total)."
-                    .to_string(),
-            );
-        }
         let formato = detectar_formato(
             &bytes,
             content_type.as_deref(),
@@ -1283,8 +1271,6 @@ mod tests {
             conteudo: "Derivadas são taxas de variação\nRegra da cadeia".to_string(),
             disciplina_codigo: None,
             disciplina_nome: None,
-            aula_chave: None,
-            lousa_id: None,
             criada_em: String::new(),
             atualizada_em: String::new(),
         };

@@ -1,4 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { FileIcon, type FileFormat } from "./FileIcon";
 import { Ic } from "./Ic";
@@ -22,6 +31,13 @@ export type LinhaExplorador = {
 
 export type AbaExplorador = { id: string; rotulo: string; total: number };
 
+export type AcaoExplorador = {
+  rotulo: string;
+  icone: string;
+  acao: () => void;
+  desabilitada?: boolean;
+};
+
 type ExploradorBaseProps = {
   aberto: boolean;
   titulo: string;
@@ -34,9 +50,11 @@ type ExploradorBaseProps = {
   onAbrir: (id: string) => void;
   verbo: (linha: LinhaExplorador) => string;
   ocupado?: (linha: LinhaExplorador) => boolean;
+  menu?: (linha: LinhaExplorador) => AcaoExplorador[];
   vazio: string;
   rotuloData?: string;
   rodape?: ReactNode;
+  selecionarNoToque?: boolean;
   resumoSelecao?: string;
   abas?: AbaExplorador[];
   abaAtiva?: string;
@@ -94,6 +112,109 @@ function ViewGlyph({ name }: { name: "grid" | "list" | "gallery" }) {
   );
 }
 
+function MenuItem({
+  x,
+  y,
+  acoes,
+  onFechar,
+}: {
+  x: number;
+  y: number;
+  acoes: AcaoExplorador[];
+  onFechar: () => void;
+}) {
+  const caixa = useRef<HTMLDivElement>(null);
+  const [posicao, setPosicao] = useState({ x, y });
+
+  useLayoutEffect(() => {
+    const elemento = caixa.current;
+    if (!elemento) {
+      return;
+    }
+    const { width, height } = elemento.getBoundingClientRect();
+    setPosicao({
+      x: Math.max(8, Math.min(x, window.innerWidth - width - 8)),
+      y: Math.max(8, Math.min(y, window.innerHeight - height - 8)),
+    });
+    elemento.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+  }, [x, y]);
+
+  useEffect(() => {
+    const fora = (evento: MouseEvent) => {
+      if (!caixa.current?.contains(evento.target as Node)) {
+        onFechar();
+      }
+    };
+    const tecla = (evento: KeyboardEvent) => {
+      if (evento.key === "Escape" || evento.key === "Tab") {
+        evento.preventDefault();
+        evento.stopPropagation();
+        onFechar();
+      }
+    };
+    const sair = () => onFechar();
+    document.addEventListener("mousedown", fora);
+    document.addEventListener("keydown", tecla, true);
+    window.addEventListener("blur", sair);
+    window.addEventListener("resize", sair);
+    window.addEventListener("wheel", sair, { passive: true });
+    return () => {
+      document.removeEventListener("mousedown", fora);
+      document.removeEventListener("keydown", tecla, true);
+      window.removeEventListener("blur", sair);
+      window.removeEventListener("resize", sair);
+      window.removeEventListener("wheel", sair);
+    };
+  }, [onFechar]);
+
+  const aoTeclar = (evento: ReactKeyboardEvent) => {
+    evento.stopPropagation();
+    const botoes = [
+      ...(caixa.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? []),
+    ];
+    if (botoes.length === 0) {
+      return;
+    }
+    const atual = botoes.indexOf(document.activeElement as HTMLElement);
+    if (evento.key === "ArrowDown") {
+      evento.preventDefault();
+      botoes[(atual + 1) % botoes.length]?.focus();
+    } else if (evento.key === "ArrowUp") {
+      evento.preventDefault();
+      botoes[(atual - 1 + botoes.length) % botoes.length]?.focus();
+    }
+  };
+
+  return createPortal(
+    <div
+      ref={caixa}
+      className="d-fpop d-menu d-tree-menu"
+      role="menu"
+      style={{ left: posicao.x, top: posicao.y }}
+      onContextMenu={(evento) => evento.preventDefault()}
+      onKeyDown={aoTeclar}
+    >
+      {acoes.map((item) => (
+        <button
+          key={item.rotulo}
+          type="button"
+          role="menuitem"
+          className="d-it"
+          disabled={item.desabilitada}
+          onClick={() => {
+            onFechar();
+            item.acao();
+          }}
+        >
+          <Ic name={item.icone} size={17} />
+          <span className="d-tree-menu-t">{item.rotulo}</span>
+        </button>
+      ))}
+    </div>,
+    document.body,
+  );
+}
+
 function Icone({ linha }: { linha: LinhaExplorador }) {
   return linha.formato === "pasta" ? <PastaGlifo /> : <FileIcon format={linha.formato} />;
 }
@@ -110,9 +231,11 @@ export function ExploradorBase({
   onAbrir,
   verbo,
   ocupado,
+  menu,
   vazio,
   rotuloData = "Publicado",
   rodape,
+  selecionarNoToque = false,
   resumoSelecao,
   abas,
   abaAtiva,
@@ -125,6 +248,12 @@ export function ExploradorBase({
   const corpo = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>("lista");
   const [sort, setSort] = useState<Sort>({ key: "nome", dir: "asc" });
+  const [contexto, setContexto] = useState<{
+    x: number;
+    y: number;
+    acoes: AcaoExplorador[];
+    origem: HTMLElement | null;
+  } | null>(null);
 
   useEffect(() => {
     if (!aberto) {
@@ -135,7 +264,7 @@ export function ExploradorBase({
     document.body.style.overflow = "hidden";
     fechar.current?.focus();
     const aoTeclar = (evento: KeyboardEvent) => {
-      if (evento.key === "Escape") {
+      if (evento.key === "Escape" && !evento.defaultPrevented) {
         evento.preventDefault();
         onFechar();
       }
@@ -143,6 +272,7 @@ export function ExploradorBase({
     document.addEventListener("keydown", aoTeclar);
     return () => {
       document.removeEventListener("keydown", aoTeclar);
+      setContexto(null);
       document.body.style.overflow = overflow;
       anterior?.focus();
     };
@@ -176,6 +306,23 @@ export function ExploradorBase({
     return null;
   }
 
+  const abrirMenu = (linha: LinhaExplorador, x: number, y: number, origem: HTMLElement) => {
+    const acoes = menu?.(linha) ?? [];
+    if (acoes.length === 0) {
+      return;
+    }
+    if (!selecionados.includes(linha.id)) {
+      onSelecionar(linha.id, false);
+    }
+    setContexto({ x, y, acoes, origem });
+  };
+
+  const fecharMenu = () => {
+    const origem = contexto?.origem;
+    setContexto(null);
+    origem?.focus();
+  };
+
   const soPastas = ordenadas.length > 0 && ordenadas.every((linha) => linha.formato === "pasta");
   const visao: View = view === "galeria" && soPastas ? "grade" : view;
   const ativa = ordenadas.find((linha) => selecionados.includes(linha.id)) ?? null;
@@ -189,7 +336,7 @@ export function ExploradorBase({
   const toque = window.matchMedia("(pointer: coarse)").matches;
 
   const escolher = (linha: LinhaExplorador, evento?: React.MouseEvent) => {
-    if (toque) {
+    if (toque && !selecionarNoToque) {
       onAbrir(linha.id);
       return;
     }
@@ -241,10 +388,20 @@ export function ExploradorBase({
     title: linha.aviso ?? linha.descricao ?? linha.nome,
     onClick: (evento: React.MouseEvent) => escolher(linha, evento),
     onDoubleClick: () => onAbrir(linha.id),
-    onKeyDown: (evento: React.KeyboardEvent) => {
+    onContextMenu: (evento: React.MouseEvent<HTMLElement>) => {
+      evento.preventDefault();
+      if (menu) {
+        abrirMenu(linha, evento.clientX, evento.clientY, evento.currentTarget);
+      }
+    },
+    onKeyDown: (evento: React.KeyboardEvent<HTMLElement>) => {
       if (evento.key === "Enter") {
         evento.preventDefault();
         onAbrir(linha.id);
+      } else if (menu && (evento.key === "ContextMenu" || (evento.shiftKey && evento.key === "F10"))) {
+        evento.preventDefault();
+        const caixa = evento.currentTarget.getBoundingClientRect();
+        abrirMenu(linha, caixa.left + 24, caixa.bottom, evento.currentTarget);
       }
     },
   });
@@ -511,6 +668,14 @@ export function ExploradorBase({
           {rodape}
         </div>
       </div>
+      {contexto ? (
+        <MenuItem
+          x={contexto.x}
+          y={contexto.y}
+          acoes={contexto.acoes}
+          onFechar={fecharMenu}
+        />
+      ) : null}
     </div>,
     document.body,
   );

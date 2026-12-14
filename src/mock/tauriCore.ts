@@ -2,26 +2,15 @@ import type {
   Anexavel,
   ChatResposta,
   GoogleIaStatus,
-  Lousa,
   Nota,
   NotaResumo,
   Pasta,
   SessionStatus,
   StudentData,
-  ValidacaoLousa,
 } from "../types";
 import { emit } from "./tauriEvent";
 import {
-  demoLousas,
-  lousaCantos,
-  lousaMarkdown,
-  lousaOriginal,
-  lousaPrevia,
-  type LousaDemo,
-} from "./demoContent";
-import {
   mockGoogleIaStatus,
-  mockLousas,
   mockNotas,
   mockStatus,
   mockStudentData,
@@ -177,7 +166,6 @@ function descendentesMock(id: string): Set<string> {
     posicaoDaNota.set(ordem[2], projeto.id);
   }
 }
-let lousas: Lousa[] = mockLousas.map((lousa) => ({ ...lousa }));
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -201,7 +189,6 @@ function resumir(nota: Nota): NotaResumo {
       .trim(),
     disciplinaCodigo: nota.disciplinaCodigo,
     disciplinaNome: nota.disciplinaNome,
-    lousaId: nota.lousaId,
     criadaEm: nota.criadaEm,
     atualizadaEm: nota.atualizadaEm,
   };
@@ -260,119 +247,6 @@ function mockCompromissos() {
     item("m3", "Semana de provas", day(3), day(5), true, null),
     item("m4", "Visita técnica", at(6, 9), at(6, 12), false, "Auditório"),
   ];
-}
-
-function escolherLousa(caminho: string, aulaChave: string | null): LousaDemo {
-  const todas = demoLousas(new Date());
-  const porChave = Object.values(todas).find((item) => item.aulaChave === aulaChave);
-  if (porChave) {
-    return porChave;
-  }
-  const texto = caminho.toLowerCase();
-  if (texto.includes("banco")) {
-    return todas.BD;
-  }
-  if (texto.includes("web")) {
-    return todas.PW;
-  }
-  return todas.ES;
-}
-
-function validacaoMock(caminho: string): ValidacaoLousa {
-  const agora = nowIso();
-  const todas = demoLousas(new Date());
-  const demo = escolherLousa(caminho, null);
-  return {
-    estado: "aceita",
-    motivos: [],
-    porcentagemCoberta: 92,
-    precisaAjuste: false,
-    confianca: 0.88,
-    cantos: lousaCantos(),
-    previa: lousaPrevia(demo.linhas),
-    original: lousaOriginal(demo.linhas),
-    mascara: lousaPrevia(demo.linhas, true),
-    capturadaEm: agora,
-    aulas: [demo, ...Object.values(todas).filter((item) => item.codigo !== demo.codigo)].map(
-      (item) => ({
-        chave: item.aulaChave,
-        rotulo: item.rotulo,
-        disciplinaCodigo: item.codigo,
-        disciplinaNome: item.nome,
-      }),
-    ),
-    permitirAceitar: true,
-  };
-}
-
-function atualizarLousa(id: string, patch: Partial<Lousa>) {
-  lousas = lousas.map((item) =>
-    item.id === id ? { ...item, ...patch, atualizadaEm: nowIso() } : item,
-  );
-  void emit("pauta://lousa-atualizada", { id });
-}
-
-async function transcreverLousa(id: string, caminho: string) {
-  const inicial = lousas.find((item) => item.id === id);
-  if (!inicial) {
-    return;
-  }
-  await sleep(1400);
-  atualizarLousa(id, { status: "processando", tentativas: 1 });
-  await sleep(5200);
-  const lousa = lousas.find((item) => item.id === id);
-  if (!lousa) {
-    return;
-  }
-  const demo = escolherLousa(caminho, lousa.aulaChave);
-  const quando = new Date(lousa.capturadaEm).toLocaleString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const bloco = `## Lousa — ${quando}\n\n${lousaMarkdown(demo).trim()}`;
-  const existente = lousa.notaId ? notas.find((item) => item.id === lousa.notaId) : undefined;
-  let notaId: string;
-  if (existente) {
-    notaId = existente.id;
-    notas = notas.map((item) =>
-      item.id === existente.id
-        ? {
-            ...item,
-            conteudo: `${item.conteudo.trimEnd()}\n\n${bloco}\n`,
-            lousaId: id,
-            atualizadaEm: nowIso(),
-          }
-        : item,
-    );
-  } else {
-    const agora = nowIso();
-    const titulo = `Lousa · ${demo.titulo}`;
-    const nota: Nota = {
-      id: nextId("nota"),
-      titulo,
-      conteudo: `# ${titulo}\n\n${bloco}\n`,
-      disciplinaCodigo: demo.codigo,
-      disciplinaNome: demo.nome,
-      aulaChave: demo.aulaChave,
-      lousaId: id,
-      criadaEm: agora,
-      atualizadaEm: agora,
-    };
-    notaId = nota.id;
-    notas = [nota, ...notas];
-  }
-  atualizarLousa(id, {
-    status: "pronta",
-    notaId,
-    markdown: lousaMarkdown(demo),
-    previa: lousaPrevia(demo.linhas),
-    disciplinaCodigo: lousa.disciplinaCodigo ?? demo.codigo,
-    disciplinaNome: lousa.disciplinaNome ?? demo.nome,
-    erro: null,
-  });
-  void emit("pauta://notas-atualizadas", { id: notaId });
 }
 
 function ordenadas(lista: Nota[]): Nota[] {
@@ -536,6 +410,9 @@ function dispatch(command: string, params: Args): unknown {
       return true;
     case "download_material":
       return `/home/estudante/Downloads/Discens/${String(args.discipline ?? "Materiais")}/${String(args.title ?? "material")}.pdf`;
+    case "open_cached_material":
+      return args.stored;
+    case "save_material_as":
     case "open_material_link":
       return null;
     case "get_google_calendar_status":
@@ -560,12 +437,17 @@ function dispatch(command: string, params: Args): unknown {
       mockImportados = (args.calendarios as typeof mockImportados) ?? [];
       return calendarStatus(true);
     case "buscar_compromissos_google":
-      return mockImportados.length > 0 ? mockCompromissos() : [];
+      return { items: mockImportados.length > 0 ? mockCompromissos() : [], failedCalendarIds: [], error: null };
+    case "buscar_compromissos_curso":
+      return [];
     case "get_google_ia_status":
     case "conectar_google_ia":
     case "testar_google_ia":
+      return { ...mockGoogleIaStatus } satisfies GoogleIaStatus;
     case "definir_recurso_google_ia":
-      return mockGoogleIaStatus satisfies GoogleIaStatus;
+      if (args.recurso !== "chat") throw new Error("Recurso desconhecido.");
+      mockGoogleIaStatus.recursoChat = Boolean(args.ativo);
+      return { ...mockGoogleIaStatus };
     case "desconectar_google_ia":
       return {
         ...mockGoogleIaStatus,
@@ -707,8 +589,6 @@ function dispatch(command: string, params: Args): unknown {
         conteudo: String(args.conteudo ?? ""),
         disciplinaCodigo: (args.disciplinaCodigo as string | null) ?? null,
         disciplinaNome: (args.disciplinaNome as string | null) ?? null,
-        aulaChave: (args.aulaChave as string | null) ?? null,
-        lousaId: null,
         criadaEm: agora,
         atualizadaEm: agora,
       };
@@ -750,8 +630,6 @@ function dispatch(command: string, params: Args): unknown {
           "# Resumo de aula\n\n- Tópicos principais da aula\n- Dúvidas para o professor\n- Exercícios para revisar\n\n> Nota importada de um arquivo Markdown.",
         disciplinaCodigo: null,
         disciplinaNome: null,
-        aulaChave: null,
-        lousaId: null,
         criadaEm: agora,
         atualizadaEm: agora,
       };
@@ -764,45 +642,6 @@ function dispatch(command: string, params: Args): unknown {
     }
     case "abrir_pasta_notas":
       return null;
-    case "listar_lousas": {
-      const notaId = (args.notaId as string | null) ?? null;
-      return notaId
-        ? lousas.filter((lousa) => lousa.notaId === notaId)
-        : lousas;
-    }
-    case "obter_lousa":
-      return lousas.find((lousa) => lousa.id === String(args.id)) ?? null;
-    case "validar_foto_lousa":
-      return validacaoMock(String(args.caminho ?? ""));
-    case "salvar_foto_lousa": {
-      const agora = nowIso();
-      const lousa: Lousa = {
-        id: nextId("lousa"),
-        notaId: (args.notaId as string | null) ?? null,
-        status: "na_fila",
-        capturadaEm: agora,
-        disciplinaCodigo: (args.disciplinaCodigo as string | null) ?? null,
-        disciplinaNome: (args.disciplinaNome as string | null) ?? null,
-        aulaChave: (args.aulaChave as string | null) ?? null,
-        erro: null,
-        tentativas: 0,
-        criadaEm: agora,
-        atualizadaEm: agora,
-        markdown: null,
-        previa: null,
-      };
-      lousas = [lousa, ...lousas];
-      void transcreverLousa(lousa.id, String(args.caminho ?? ""));
-      return lousa;
-    }
-    case "reprocessar_lousa": {
-      const id = String(args.id);
-      atualizarLousa(id, { status: "na_fila", erro: null });
-      void transcreverLousa(id, "");
-      return lousas.find((lousa) => lousa.id === id) ?? null;
-    }
-    case "vincular_lousa":
-      return lousas.find((lousa) => lousa.id === String(args.id)) ?? null;
     default:
       throw new Error(`MOCK_NAO_IMPLEMENTADO: comando "${command}" sem mock.`);
   }
