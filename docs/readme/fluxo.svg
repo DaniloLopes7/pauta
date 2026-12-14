@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 560" width="1280" height="560">
+<style>text{font-family:Futura,'Century Gothic','Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif;fill:#1D1D1F}.h{font-size:30px;font-weight:600;text-anchor:middle}.l{font-size:14px;font-weight:600;letter-spacing:1.4px;text-anchor:middle}.c{fill:none;stroke:#1D1D1F;stroke-width:1.5}.a{fill:none;stroke:#1D1D1F;stroke-width:1.2}.x{stroke-dasharray:3 3}</style>
+<defs>
+<pattern id="hz" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="#E9A27C" stroke-width="1.6"/></pattern>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 1 L9 5 L0 9" fill="none" stroke="#1D1D1F" stroke-width="1.3"/></marker>
+</defs>
+<rect width="1280" height="560" fill="#FFFFFF"/>
+<text class="h" x="640" y="70">O Pauta <tspan fill="#C2410C">organiza</tspan> o SIGA em seis etapas,</text>
+<text class="h" x="640" y="110">todas dentro do <tspan text-decoration="underline">seu aparelho</tspan></text>
+<g fill="url(#hz)">
+<ellipse cx="248" cy="300" rx="50" ry="42"/><ellipse cx="378" cy="300" rx="68" ry="64"/><ellipse cx="543" cy="300" rx="88" ry="86"/>
+<rect x="600" y="270" width="230" height="60" rx="30"/>
+<ellipse cx="883" cy="300" rx="90" ry="86"/><ellipse cx="1033" cy="300" rx="52" ry="40"/>
+</g>
+<g class="c">
+<circle cx="248" cy="300" r="70"/><circle cx="378" cy="300" r="85"/><circle cx="543" cy="300" r="105"/>
+<circle cx="713" cy="300" r="90"/><circle cx="883" cy="300" r="105"/><circle cx="1033" cy="300" r="70"/>
+</g>
+<g class="a">
+<path d="M248 230 H300" marker-end="url(#ar)"/><path d="M378 215 H440" marker-end="url(#ar)"/><path d="M543 195 H615" marker-end="url(#ar)"/>
+<path d="M713 210 H775" marker-end="url(#ar)"/><path d="M883 195 H955" marker-end="url(#ar)"/><path d="M1033 230 H1085" marker-end="url(#ar)"/>
+<path d="M883 405 H820" marker-end="url(#ar)"/><path d="M713 390 H655" marker-end="url(#ar)"/>
+</g>
+<text class="l" x="248" y="440">Login</text><text class="l" x="248" y="460">no SIGA</text>
+<text class="l" x="378" y="440">Cookies</text><text class="l" x="378" y="460">no cofre</text>
+<text class="l" x="543" y="440">Coleta das</text><text class="l" x="543" y="460">seis seções</text>
+<text class="l" x="713" y="440">Leitura</text><text class="l" x="713" y="460">do HTML</text>
+<text class="l" x="883" y="440">Snapshot</text><text class="l" x="883" y="460">no SQLite</text>
+<text class="l" x="1033" y="440">Interface</text><text class="l" x="1033" y="460">React</text>
+<text x="640" y="520" font-size="13" font-weight="600" letter-spacing="2" fill="#8A8A8E" text-anchor="middle">A CADA 30 MINUTOS O CICLO SE REPETE E AS MUDANÇAS VIRAM NOTIFICAÇÃO</text>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 300" width="1280" height="300">
+<style>text{font-family:Futura,'Century Gothic','Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif;text-anchor:middle;fill:#1D1D1F}.n{font-size:64px;font-weight:700}.k{font-size:13px;font-weight:700;letter-spacing:2px;fill:#C2410C}.s{font-size:14px;font-weight:600;letter-spacing:1.4px}</style>
+<rect width="1280" height="300" fill="#FFFFFF"/>
+<rect x="50" y="30" width="275" height="240" fill="#FFFFFF" stroke="#1D1D1F" stroke-width="1.5"/>
+<rect x="345" y="30" width="275" height="240" fill="#FFFFFF" stroke="#1D1D1F" stroke-width="1.5"/>
+<rect x="640" y="30" width="275" height="240" fill="#FFFFFF" stroke="#1D1D1F" stroke-width="1.5"/>
+<rect x="935" y="30" width="295" height="240" fill="#FFFFFF" stroke="#1D1D1F" stroke-width="1.5"/>
+<text class="k" x="187" y="92">SERVIDORES</text><text class="n" x="187" y="170">0</text><text class="s" x="187" y="214">nada passa por terceiros</text>
+<text class="k" x="482" y="92">SEÇÕES DO SIGA</text><text class="n" x="482" y="170">6</text><text class="s" x="482" y="214">lidas a cada atualização</text>
+<text class="k" x="777" y="92">MINUTOS</text><text class="n" x="777" y="170">30</text><text class="s" x="777" y="214">entre atualizações</text>
+<text class="k" x="1082" y="92">TESTES EM RUST</text><text class="n" x="1082" y="170">112</text><text class="s" x="1082" y="214">protegem as regras</text>
+</svg>

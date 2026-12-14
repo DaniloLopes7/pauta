@@ -1,0 +1,189 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "release/**"
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  PAUTA_GOOGLE_CLIENT_ID: ${{ secrets.PAUTA_GOOGLE_CLIENT_ID }}
+  PAUTA_GOOGLE_CLIENT_SECRET: ${{ secrets.PAUTA_GOOGLE_CLIENT_SECRET }}
+
+jobs:
+  desktop:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (.deb)
+            os: ubuntu-22.04
+            args: --bundles deb
+            built: src-tauri/target/release/bundle/deb/Pauta_{v}_amd64.deb
+            final: Pauta_{v}_amd64_FTC.deb
+          - name: Windows (.exe)
+            os: windows-latest
+            args: --bundles nsis
+            built: src-tauri/target/release/bundle/nsis/Pauta_{v}_x64-setup.exe
+            final: Pauta_{v}_x64-setup_FTC.exe
+          - name: macOS (.dmg)
+            os: macos-latest
+            args: --target universal-apple-darwin --bundles dmg
+            built: src-tauri/target/universal-apple-darwin/release/bundle/dmg/Pauta_{v}_universal.dmg
+            final: Pauta_{v}_universal_FTC.dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir credenciais Google
+        shell: bash
+        run: |
+          if [ -z "$PAUTA_GOOGLE_CLIENT_ID" ] || [ -z "$PAUTA_GOOGLE_CLIENT_SECRET" ]; then
+            echo "::error::Secrets PAUTA_GOOGLE_CLIENT_ID e PAUTA_GOOGLE_CLIENT_SECRET nao configurados."
+            exit 1
+          fi
+
+      - name: Dependencias do Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libwebkit2gtk-4.1-dev \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libsecret-1-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      - name: Build
+        run: npx tauri build ${{ matrix.args }}
+
+      - name: Renomear artefato
+        id: art
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          built="${{ matrix.built }}"; built="${built//\{v\}/$v}"
+          final="${{ matrix.final }}"; final="${final//\{v\}/$v}"
+          mkdir -p out
+          cp "$built" "out/$final"
+          echo "name=$final" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.art.outputs.name }}
+          path: out/*
+          if-no-files-found: error
+
+  android:
+    name: Android (.apk)
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: 27.2.12479018
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir secrets
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KA: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KP: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for v in PAUTA_GOOGLE_CLIENT_ID PAUTA_GOOGLE_CLIENT_SECRET KS KA KP; do
+            if [ -z "${!v}" ]; then echo "::error::Secret ausente ($v)."; exit 1; fi
+          done
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Instalar NDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          if [ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" > /dev/null
+          fi
+          ls "$ANDROID_HOME/ndk"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      - name: Assinatura
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KA: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KP: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          dir="$RUNNER_TEMP/assinatura"
+          mkdir -p "$dir"
+          echo "$KS" | base64 -d > "$dir/pauta.jks"
+          printf 'keyAlias=%s\npassword=%s\nstoreFile=%s\n' "$KA" "$KP" "$dir/pauta.jks" > "$dir/keystore.properties"
+          echo "PAUTA_KEYSTORE_PROPERTIES=$dir/keystore.properties" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          export NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          npx tauri android build --apk --target aarch64 x86_64 --ci
+
+      - name: Renomear artefato
+        id: art
+        run: |
+          v=$(node -p "require('./package.json').version")
+          final="Pauta_${v}_android_FTC.apk"
+          mkdir -p out
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk "out/$final"
+          echo "name=$final" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.art.outputs.name }}
+          path: out/*
+          if-no-files-found: error
+
+  pacote:
+    name: Pacote final
+    needs: [desktop, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: SHA-256
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pauta-release
+          path: dist/*
