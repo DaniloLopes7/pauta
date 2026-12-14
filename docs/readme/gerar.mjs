@@ -104,9 +104,8 @@ function rotulo(x, yy, str, anchor) {
 piece("hero.svg");
 
 y += 10;
-tx(640, y, "BAIXAR&#160;&#160;&#160;/&#160;&#160;&#160;COMEÇAR&#160;&#160;&#160;/&#160;&#160;&#160;GUIA DO PROJETO", { size: 14, weight: 700, ls: 3, anchor: "middle", raw: true });
-tx(640, y + 34, "VERSÃO 2.9.0 · PAUTA-DOWNLOAD.VERCEL.APP", { size: 12, weight: 600, ls: 2.5, fill: MUT, anchor: "middle" });
-y += 50;
+tx(640, y, "VERSÃO 2.9.0", { size: 12, weight: 600, ls: 2.5, fill: MUT, anchor: "middle" });
+y += 16;
 
 titulo("SOBRE");
 {
@@ -153,14 +152,6 @@ piece("recursos.svg");
     tx(cx, yy + 24, s, { size: 12, weight: 600, ls: 1.4, fill: ACC, anchor: "middle" });
   });
   y += 20 + Math.ceil(itens.length / 2) * 74 + 30;
-  y = para(
-    240,
-    y,
-    800,
-    "Além das telas: atualização automática a cada 30 minutos, notificações quando muda nota, falta, horário, material ou conteúdo de aula, login assistido com e-mail e senha no desktop e, para o 1º semestre de Ciência de Dados, a agenda pública da turma junto da Agenda.",
-    { anchor: "middle" },
-  );
-  y += 30;
 }
 
 titulo("FLUXO");
@@ -367,14 +358,6 @@ titulo("COMEÇANDO");
 
 titulo("RELEASE");
 {
-  y = para(
-    220,
-    y,
-    840,
-    "Toda build nova é uma release completa: os instaladores saem com a mesma versão e terminam em _FTC, como Pauta_2.9.0_amd64_FTC.deb. A versão segue SemVer: correção sobe o patch, funcionalidade sobe o minor e quebra de compatibilidade sobe o major.",
-    { anchor: "middle" },
-  );
-  y += 50;
   const plats = [
     ["Linux", ".deb"],
     ["Windows", ".exe NSIS"],
@@ -386,15 +369,7 @@ titulo("RELEASE");
     tx(cx, y, n.toUpperCase(), { size: 14, weight: 700, ls: 2.5, anchor: "middle" });
     tx(cx, y + 28, f, { family: BODY, size: 18, anchor: "middle" });
   });
-  y += 80;
-  y = para(
-    220,
-    y,
-    840,
-    "O caminho principal é o workflow Release do GitHub Actions, que gera as quatro plataformas e um pacote com os hashes SHA-256. Os instaladores são publicados na landing da Vercel. As credenciais do Google e a chave de assinatura do Android não ficam no repositório: vêm dos secrets do GitHub.",
-    { anchor: "middle" },
-  );
-  y += 30;
+  y += 60;
 }
 
 titulo("DOWNLOAD");
