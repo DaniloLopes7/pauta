@@ -10,7 +10,7 @@ Guia para agentes de IA (e humanos) gerarem uma release completa do **Pauta** (e
 
 | Item | Valor |
 |---|---|
-| Repositório | `DaniloLopes7/discens-fatec` (público) |
+| Repositório | `DaniloLopes7/pauta` (público) |
 | Workflow | `.github/workflows/release.yml` (nome “Release”) |
 | Plataformas geradas | Linux `.deb`, Windows `.exe` (NSIS), macOS `.dmg` (universal), Android `.apk` (universal, assinado) |
 | Nome do produto | `Pauta` (identificador `app.pauta` desde a 2.9.0; antes era `com.dan.discensfatec`, e o app migra os dados no computador) |
@@ -37,7 +37,7 @@ Confira com:
 
 ```bash
 ~/.local/bin/gh auth status
-~/.local/bin/gh secret list -R DaniloLopes7/discens-fatec
+~/.local/bin/gh secret list -R DaniloLopes7/pauta
 npx -y vercel@latest whoami
 ```
 
@@ -57,7 +57,7 @@ Siga o §16.1 do `AGENTS.md`: patch para correção, minor para funcionalidade o
 
 ```bash
 V=2.7.2   # exemplo
-cd ~/Documents/GitHub/discens-fatec
+cd ~/Documents/GitHub/pauta
 npm version $V --no-git-tag-version --allow-same-version
 sed -i '' "s/\"version\": \"[0-9.]*\"/\"version\": \"$V\"/" src-tauri/tauri.conf.json
 sed -i '' "s/^version = \"[0-9.]*\"/version = \"$V\"/" src-tauri/Cargo.toml
@@ -82,7 +82,7 @@ O workflow roda em três situações:
    ```
 2. **Manual**, a partir do `main` (o arquivo do workflow já está no `main`):
    ```bash
-   ~/.local/bin/gh workflow run release.yml -R DaniloLopes7/discens-fatec --ref main
+   ~/.local/bin/gh workflow run release.yml -R DaniloLopes7/pauta --ref main
    ```
 3. **Push de tag `v*`** (só com pedido explícito do dono).
 
@@ -91,8 +91,8 @@ Push direto no `main` **não** dispara a build.
 ### 3.4 Acompanhar
 
 ```bash
-~/.local/bin/gh run list -R DaniloLopes7/discens-fatec --limit 3
-~/.local/bin/gh run watch <RUN_ID> -R DaniloLopes7/discens-fatec --exit-status --interval 60
+~/.local/bin/gh run list -R DaniloLopes7/pauta --limit 3
+~/.local/bin/gh run watch <RUN_ID> -R DaniloLopes7/pauta --exit-status --interval 60
 ```
 
 Tempo típico: 10 a 25 min (Windows é o mais lento). Rode o `watch` em segundo plano.
@@ -101,7 +101,7 @@ Se um job falhar, os logs só ficam disponíveis pelo `gh run view --log-failed`
 
 ```bash
 J=<JOB_ID>   # gh run view <RUN_ID> --json jobs
-~/.local/bin/gh api --allow-escape-sequences repos/DaniloLopes7/discens-fatec/actions/jobs/$J/logs | sed 's/\x1b\[[0-9;]*m//g' | grep -n -i -B5 'error'
+~/.local/bin/gh api --allow-escape-sequences repos/DaniloLopes7/pauta/actions/jobs/$J/logs | sed 's/\x1b\[[0-9;]*m//g' | grep -n -i -B5 'error'
 ```
 
 ### 3.5 Baixar e conferir os artefatos
@@ -109,9 +109,9 @@ J=<JOB_ID>   # gh run view <RUN_ID> --json jobs
 O job “Pacote final” junta tudo no artefato `pauta-release`, com `SHA256SUMS.txt`.
 
 ```bash
-D=~/Documents/GitHub/discens-fatec/src-tauri/target/release-$V
+D=~/Documents/GitHub/pauta/src-tauri/target/release-$V
 mkdir -p $D
-~/.local/bin/gh run download <RUN_ID> -R DaniloLopes7/discens-fatec -n pauta-release -D $D
+~/.local/bin/gh run download <RUN_ID> -R DaniloLopes7/pauta -n pauta-release -D $D
 cd $D && shasum -a 256 -c SHA256SUMS.txt
 ```
 
@@ -150,7 +150,7 @@ O `.exe` e o `.dmg` são comprimidos; não dá para procurar strings neles diret
 ```bash
 cd ~/Downloads/pauta-site
 rm -f downloads/Pauta_*_FTC.* downloads/SHA256SUMS.txt   # remove a versão anterior
-cp ~/Documents/GitHub/discens-fatec/src-tauri/target/release-$V/* downloads/
+cp ~/Documents/GitHub/pauta/src-tauri/target/release-$V/* downloads/
 ```
 
 ### 4.2 Atualizar os links e textos em `index.html`

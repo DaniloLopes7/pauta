@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 260" width="1280" height="260">
-<style>text{font-family:Futura,'Century Gothic','Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;letter-spacing:1.6px;fill:#1D1D1F;text-anchor:middle}.i{fill:none;stroke:#1D1D1F;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}</style>
+<style>text{font-family:Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;letter-spacing:1.6px;fill:#1D1D1F;text-anchor:middle}.i{fill:none;stroke:#1D1D1F;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}</style>
 <rect width="1280" height="260" fill="#FFFFFF"/>
 <g class="i">
 <rect x="264" y="62" width="52" height="48" rx="4"/><line x1="264" y1="78" x2="316" y2="78"/><line x1="278" y1="54" x2="278" y2="68"/><line x1="302" y1="54" x2="302" y2="68"/><circle cx="302" cy="95" r="3" fill="#C2410C" stroke="#C2410C"/>

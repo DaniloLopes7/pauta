@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 760" width="1280" height="760">
-<style>text{font-family:Futura,'Century Gothic','Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif}</style>
+<style>text{font-family:Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif}</style>
 <rect width="1280" height="760" fill="#FFFFFF"/>
 <text x="40" y="48" font-size="13" font-weight="600" letter-spacing="2.5" fill="#1D1D1F">SIGA ALUNOS</text>
 <rect x="1206" y="34" width="34" height="3" fill="#1D1D1F"/><rect x="1206" y="43" width="34" height="3" fill="#1D1D1F"/><rect x="1206" y="52" width="34" height="3" fill="#1D1D1F"/>

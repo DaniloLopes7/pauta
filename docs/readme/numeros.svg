@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 300" width="1280" height="300">
-<style>text{font-family:Futura,'Century Gothic','Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif;text-anchor:middle;fill:#1D1D1F}.n{font-size:64px;font-weight:700}.k{font-size:13px;font-weight:700;letter-spacing:2px;fill:#C2410C}.s{font-size:14px;font-weight:600;letter-spacing:1.4px}</style>
+<style>text{font-family:Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif;text-anchor:middle;fill:#1D1D1F}.n{font-size:64px;font-weight:700}.k{font-size:13px;font-weight:700;letter-spacing:2px;fill:#C2410C}.s{font-size:14px;font-weight:600;letter-spacing:1.4px}</style>
 <rect width="1280" height="300" fill="#FFFFFF"/>
 <rect x="50" y="30" width="275" height="240" fill="#FFFFFF" stroke="#1D1D1F" stroke-width="1.5"/>
 <rect x="345" y="30" width="275" height="240" fill="#FFFFFF" stroke="#1D1D1F" stroke-width="1.5"/>

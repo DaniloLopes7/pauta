@@ -13,7 +13,7 @@ Este documento existe para que outro agente entenda o Discens rapidamente e poss
 
 ## 0. Repositório único: Discens Fatec
 
-- Este é o **único repositório de trabalho** (`DaniloLopes7/discens-fatec`, público). Ele nasceu do Discens no commit `d9d3b78`, mas segue independente: **não consulte, não altere e não faça merge do repositório original do Discens**. O remoto `upstream` existe só como registro da origem e não deve ser usado.
+- Este é o **único repositório de trabalho** (`DaniloLopes7/pauta`, público). O histórico começa na versão 2.9.0; o antigo `DaniloLopes7/discens-fatec` fica privado só como arquivo e não deve ser usado nem publicado. O projeto nasceu do Discens, mas segue independente: **não consulte, não altere e não faça merge do repositório original do Discens**. O remoto `upstream` existe só como registro da origem e não deve ser usado.
 - Identificador, nome do produto, binário e serviço do keyring são próprios (`app.pauta`), para o app não compartilhar sessão, chaves nem dados com o Discens.
 - O texto abaixo foi herdado do Discens; onde falar em "Discens" ou em nomes de arquivo antigos, vale o que está neste bloco e nas regras de ouro.
 
