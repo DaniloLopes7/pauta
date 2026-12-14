@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 9254" width="1280" height="9254">
-<rect width="1280" height="9254" fill="#FFFFFF"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 9194" width="1280" height="9194">
+<rect width="1280" height="9194" fill="#FFFFFF"/>
 <g class="herosvg" transform="translate(0,0)">
 <style> .herosvg text{font-family:Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif}</style>
 <rect width="1280" height="760" fill="#FFFFFF"/>
@@ -406,10 +406,9 @@
 <text x="640" y="8668" font-family="Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif" font-size="17" font-weight="400" fill="#8A8A8E" text-anchor="middle">O caminho principal é o workflow Release do GitHub Actions, que gera as quatro plataformas e</text>
 <text x="640" y="8697" font-family="Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif" font-size="17" font-weight="400" fill="#8A8A8E" text-anchor="middle">um pacote com os hashes SHA-256. Os instaladores são publicados na landing da Vercel. As</text>
 <text x="640" y="8726" font-family="Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif" font-size="17" font-weight="400" fill="#8A8A8E" text-anchor="middle">credenciais do Google e a chave de assinatura do Android não ficam no repositório: vêm dos</text>
-<text x="640" y="8755" font-family="Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif" font-size="17" font-weight="400" fill="#8A8A8E" text-anchor="middle">secrets do GitHub. O passo a passo está em RELEASE-GITHUB-VERCEL.md.</text>
+<text x="640" y="8755" font-family="Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif" font-size="17" font-weight="400" fill="#8A8A8E" text-anchor="middle">secrets do GitHub.</text>
 <text x="649" y="8936" font-family="Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif" font-size="52" font-weight="700" fill="#1D1D1F" text-anchor="middle" letter-spacing="18">DOWNLOAD</text>
 <rect x="590" y="8980" width="100" height="4" fill="#1D1D1F"/>
 <text x="640" y="9064" font-family="Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif" font-size="26" font-weight="700" fill="#1D1D1F" text-anchor="middle" text-decoration="underline">pauta-download.vercel.app</text>
-<text x="641" y="9124" font-family="Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#8A8A8E" text-anchor="middle" letter-spacing="2">AGENTS.md   ·   RELEASE-GITHUB-VERCEL.md   ·   design-system.md</text>
-<text x="641" y="9184" font-family="Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#1D1D1F" text-anchor="middle" letter-spacing="2">PROJETO NÃO OFICIAL · SEM VÍNCULO COM O CENTRO PAULA SOUZA · FEITO POR DANILO LOPES</text>
+<text x="641" y="9124" font-family="Inter,'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#1D1D1F" text-anchor="middle" letter-spacing="2">PROJETO NÃO OFICIAL · SEM VÍNCULO COM O CENTRO PAULA SOUZA · FEITO POR DANILO LOPES</text>
 </svg>

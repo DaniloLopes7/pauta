@@ -40,3 +40,9 @@ prints
 *.njsproj
 *.sln
 *.sw?
+
+# guias locais para agentes de IA (fora do repositorio publico)
+AGENTS.md
+CLAUDE.md
+design-system.md
+RELEASE-GITHUB-VERCEL.md

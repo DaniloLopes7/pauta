@@ -391,7 +391,7 @@ titulo("RELEASE");
     220,
     y,
     840,
-    "O caminho principal é o workflow Release do GitHub Actions, que gera as quatro plataformas e um pacote com os hashes SHA-256. Os instaladores são publicados na landing da Vercel. As credenciais do Google e a chave de assinatura do Android não ficam no repositório: vêm dos secrets do GitHub. O passo a passo está em RELEASE-GITHUB-VERCEL.md.",
+    "O caminho principal é o workflow Release do GitHub Actions, que gera as quatro plataformas e um pacote com os hashes SHA-256. Os instaladores são publicados na landing da Vercel. As credenciais do Google e a chave de assinatura do Android não ficam no repositório: vêm dos secrets do GitHub.",
     { anchor: "middle" },
   );
   y += 30;
@@ -401,8 +401,6 @@ titulo("DOWNLOAD");
 {
   tx(640, y + 10, "pauta-download.vercel.app", { size: 26, weight: 700, anchor: "middle", underline: true });
   y += 70;
-  tx(640, y, "AGENTS.md   ·   RELEASE-GITHUB-VERCEL.md   ·   design-system.md", { size: 12, weight: 600, ls: 2, fill: MUT, anchor: "middle" });
-  y += 60;
   tx(640, y, "PROJETO NÃO OFICIAL · SEM VÍNCULO COM O CENTRO PAULA SOUZA · FEITO POR DANILO LOPES", { size: 11, weight: 600, ls: 2, anchor: "middle" });
   y += 70;
 }
